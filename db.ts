@@ -472,30 +472,75 @@ class DatabaseStore {
         this.supabaseConnected = false;
         return { synced: false, count: this.products.length, error: `HTTP ${res.status}` };
       }
-      const rows = (await res.json()) as Array<{ id: number; name: string; price: number; unit?: string }>;
+      const rows = (await res.json()) as Array<{
+        id: number;
+        name: string;
+        price: number;
+        unit?: string;
+        urdu_name?: string;
+        category?: string;
+        stock_quantity?: number | null;
+        is_out_of_stock?: boolean | null;
+        cost_price?: number | null;
+        previous_price?: number | null;
+        is_offer?: boolean | null;
+        is_seasonal?: boolean | null;
+        season_tag?: string | null;
+      }>;
       if (!Array.isArray(rows) || rows.length === 0) {
         return { synced: false, count: this.products.length };
       }
 
       const existingById = new Map(this.products.map((p) => [String(p.id), p]));
       const mergedFromSupabase = rows.map((row) => {
-        const enriched = enrichSupabaseVegetableRow(row);
+        const enriched = enrichSupabaseVegetableRow({
+          ...row,
+          name_ur: row.urdu_name || undefined,
+          stock_quantity: row.stock_quantity ?? undefined,
+          is_offer: row.is_offer ?? undefined,
+          is_seasonal: row.is_seasonal ?? undefined,
+          cost_price: row.cost_price ?? undefined,
+          previous_price: row.previous_price ?? undefined,
+        });
         const prev = existingById.get(String(row.id));
         if (prev) {
           const isGenericFallback =
             !prev.image_url ||
             prev.image_url.includes('fresh_vegetables_basket_') ||
             prev.image_url.includes('fresh_fruits_display_');
+          const resolvedStock =
+            row.stock_quantity !== undefined && row.stock_quantity !== null
+              ? Number(row.stock_quantity)
+              : prev.stock_quantity;
+          const resolvedOutOfStock =
+            row.is_out_of_stock !== undefined && row.is_out_of_stock !== null
+              ? Boolean(row.is_out_of_stock) || resolvedStock <= 0
+              : resolvedStock <= 0 || prev.is_out_of_stock;
           return {
             ...enriched,
-            stock_quantity: prev.stock_quantity,
-            is_out_of_stock: prev.stock_quantity <= 0 || prev.is_out_of_stock,
-            cost_price: prev.cost_price ?? null,
-            previous_price: prev.price !== enriched.price ? prev.price : prev.previous_price,
+            urdu_name: row.urdu_name || prev.urdu_name || enriched.urdu_name,
+            stock_quantity: resolvedStock,
+            is_out_of_stock: resolvedOutOfStock,
+            cost_price:
+              row.cost_price !== undefined && row.cost_price !== null
+                ? Number(row.cost_price)
+                : (prev.cost_price ?? null),
+            previous_price:
+              prev.price !== enriched.price
+                ? prev.price
+                : row.previous_price !== undefined && row.previous_price !== null
+                ? Number(row.previous_price)
+                : prev.previous_price,
             image_url: isGenericFallback ? enriched.image_url : prev.image_url,
-            is_offer: prev.is_offer ?? enriched.is_offer,
-            is_seasonal: prev.is_seasonal ?? enriched.is_seasonal,
-            season_tag: prev.season_tag || enriched.season_tag,
+            is_offer:
+              row.is_offer !== undefined && row.is_offer !== null
+                ? Boolean(row.is_offer)
+                : (prev.is_offer ?? enriched.is_offer),
+            is_seasonal:
+              row.is_seasonal !== undefined && row.is_seasonal !== null
+                ? Boolean(row.is_seasonal)
+                : (prev.is_seasonal ?? enriched.is_seasonal),
+            season_tag: (row.season_tag as any) || prev.season_tag || enriched.season_tag,
             is_top_selling: prev.is_top_selling ?? enriched.is_top_selling,
             is_recommended: prev.is_recommended ?? enriched.is_recommended,
             original_price: prev.original_price,
@@ -546,12 +591,59 @@ class DatabaseStore {
             loyaltyEnabled: r.loyalty_enabled ?? this.settings.loyaltyEnabled,
             loyaltyPointsPer100Rs: Number(r.loyalty_points_per_100 ?? this.settings.loyaltyPointsPer100Rs ?? 5),
             loyaltyPointValueRs: Number(r.loyalty_point_value_rs ?? this.settings.loyaltyPointValueRs ?? 1),
+            jazzCashAccount: r.jazzcash_account || this.settings.jazzCashAccount,
+            jazzCashTillId: r.jazzcash_till_id || this.settings.jazzCashTillId,
+            jazzCashIban: r.jazzcash_iban || this.settings.jazzCashIban,
             jazzCashPersonalAccount: r.jazzcash_personal_account ?? this.settings.jazzCashPersonalAccount,
             jazzCashPersonalTitle: r.jazzcash_personal_title || this.settings.jazzCashPersonalTitle,
             easypaisaAccount: r.easypaisa_account ?? this.settings.easypaisaAccount,
             easypaisaTitle: r.easypaisa_title || this.settings.easypaisaTitle,
+            raastId: r.raast_id || this.settings.raastId,
+            bankName: r.bank_name || this.settings.bankName,
+            bankAccountTitle: r.bank_account_title || this.settings.bankAccountTitle,
+            bankAccountNumber: r.bank_account_number || this.settings.bankAccountNumber,
+            bankIban: r.bank_iban || this.settings.bankIban,
             requireDeliveryOtp: Boolean(r.require_delivery_otp ?? this.settings.requireDeliveryOtp),
           };
+        }
+      }
+
+      // Hydrate riders added in Admin Panel if missing locally after a cold start
+      const rdrRes = await fetch(`${url}/rest/v1/riders?select=*`, { headers });
+      if (rdrRes.ok) {
+        const rdrRows = (await rdrRes.json()) as any[];
+        if (Array.isArray(rdrRows) && rdrRows.length > 0) {
+          const existingById = new Map(this.riders.map((r) => [r.id, r]));
+          for (const row of rdrRows) {
+            if (!row?.id) continue;
+            const prev = existingById.get(String(row.id));
+            if (prev) {
+              prev.name = row.name || prev.name;
+              prev.phone = row.phone || prev.phone;
+              prev.vehicle_type = row.vehicle_type || prev.vehicle_type;
+              prev.vehicle_reg = row.vehicle_reg ?? prev.vehicle_reg;
+              if (row.is_active !== undefined) prev.is_active = Boolean(row.is_active);
+            } else {
+              const { hash, salt } = hashSecret('1234');
+              this.riders.push({
+                id: String(row.id),
+                name: String(row.name || 'Rider'),
+                phone: String(row.phone || ''),
+                vehicle_type: row.vehicle_type || 'Motorcycle (Insulated Box)',
+                vehicle_reg: row.vehicle_reg || 'KWL',
+                pin_hash: `${salt}:${hash}`,
+                current_location: {
+                  lat: row.current_lat != null ? Number(row.current_lat) : 30.2985,
+                  lng: row.current_lng != null ? Number(row.current_lng) : 71.9325,
+                  area_name: 'Camp Chowk, Khanewal',
+                  updated_at: row.location_updated_at || undefined,
+                },
+                is_active: row.is_active !== undefined ? Boolean(row.is_active) : true,
+                assigned_orders_count: 0,
+                completed_deliveries: 0,
+              });
+            }
+          }
         }
       }
 
@@ -739,11 +831,112 @@ class DatabaseStore {
         },
         body: JSON.stringify({
           name: product.name,
+          urdu_name: product.urdu_name || product.name,
+          category: product.category,
+          price: product.price,
+          unit: product.unit,
+          stock_quantity: product.stock_quantity,
+          is_out_of_stock: product.is_out_of_stock,
+          cost_price: product.cost_price ?? null,
+          previous_price: product.previous_price ?? null,
+          is_offer: Boolean(product.is_offer),
+          is_seasonal: Boolean(product.is_seasonal),
+          season_tag: product.season_tag || 'all_year',
+          updated_at: new Date().toISOString(),
+        }),
+      });
+      if (res.ok) return true;
+
+      // Fallback if optional migration columns aren't added yet
+      const fallbackRes = await fetch(`${url}/rest/v1/vegetables?id=eq.${product.supabase_id}`, {
+        method: 'PATCH',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal',
+        },
+        body: JSON.stringify({
+          name: product.name,
           price: product.price,
           unit: product.unit,
         }),
       });
-      return res.ok;
+      return fallbackRes.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  public async syncSettingsToSupabase(): Promise<boolean> {
+    try {
+      const { url, headers } = getSupabaseHeaders(true);
+      const r = await fetch(`${url}/rest/v1/shop_settings?on_conflict=id`, {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify({
+          id: 1,
+          shop_name: this.settings.shopNameEn,
+          shop_name_ur: this.settings.shopNameUr,
+          whatsapp: this.settings.whatsapp,
+          open_hours: this.settings.openHours || '7 AM – 10 PM',
+          announcement_active: Boolean(this.settings.announcementActive),
+          announcement_ur: this.settings.announcementUr || '',
+          announcement_en: this.settings.announcementEn || '',
+          base_delivery_fee: this.settings.baseDeliveryFee,
+          base_km: this.settings.baseKm,
+          extra_km_rate: this.settings.extraKmRate,
+          loyalty_enabled: this.settings.loyaltyEnabled !== false,
+          loyalty_points_per_100: this.settings.loyaltyPointsPer100Rs ?? 5,
+          loyalty_point_value_rs: this.settings.loyaltyPointValueRs ?? 1,
+          jazzcash_account: this.settings.jazzCashAccount,
+          jazzcash_till_id: this.settings.jazzCashTillId,
+          jazzcash_iban: this.settings.jazzCashIban,
+          jazzcash_personal_account: this.settings.jazzCashPersonalAccount || '',
+          jazzcash_personal_title: this.settings.jazzCashPersonalTitle || 'HAMID ALI',
+          easypaisa_account: this.settings.easypaisaAccount || '',
+          easypaisa_title: this.settings.easypaisaTitle || 'HAMID ALI',
+          raast_id: this.settings.raastId,
+          bank_name: this.settings.bankName,
+          bank_account_title: this.settings.bankAccountTitle,
+          bank_account_number: this.settings.bankAccountNumber,
+          bank_iban: this.settings.bankIban,
+          require_delivery_otp: Boolean(this.settings.requireDeliveryOtp),
+          updated_at: new Date().toISOString(),
+        }),
+      });
+      return r.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  public async syncRiderToSupabase(rdr: Rider): Promise<boolean> {
+    try {
+      const { url, headers } = getSupabaseHeaders(true);
+      const r = await fetch(`${url}/rest/v1/riders?on_conflict=id`, {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify({
+          id: rdr.id,
+          name: rdr.name,
+          phone: rdr.phone,
+          vehicle_type: rdr.vehicle_type,
+          vehicle_reg: rdr.vehicle_reg,
+          is_active: rdr.is_active,
+          current_lat: rdr.current_location?.lat ?? null,
+          current_lng: rdr.current_location?.lng ?? null,
+          location_updated_at: rdr.current_location?.updated_at ?? null,
+        }),
+      });
+      return r.ok;
     } catch {
       return false;
     }
@@ -1105,15 +1298,39 @@ class DatabaseStore {
     // Best-effort insert into Supabase `vegetables`
     try {
       const { url, headers } = getSupabaseHeaders(true);
-      await fetch(`${url}/rest/v1/vegetables`, {
+      const ins = await fetch(`${url}/rest/v1/vegetables`, {
         method: 'POST',
         headers: {
           ...headers,
           'Content-Type': 'application/json',
           Prefer: 'return=minimal',
         },
-        body: JSON.stringify({ id: nextId, name: newProd.name, price: newProd.price, unit: newProd.unit }),
+        body: JSON.stringify({
+          id: nextId,
+          name: newProd.name,
+          urdu_name: newProd.urdu_name || newProd.name,
+          category: newProd.category,
+          price: newProd.price,
+          unit: newProd.unit,
+          stock_quantity: newProd.stock_quantity,
+          is_out_of_stock: newProd.is_out_of_stock,
+          cost_price: newProd.cost_price ?? null,
+          is_offer: Boolean(newProd.is_offer),
+          is_seasonal: Boolean(newProd.is_seasonal),
+          season_tag: newProd.season_tag || 'all_year',
+        }),
       });
+      if (!ins.ok) {
+        await fetch(`${url}/rest/v1/vegetables`, {
+          method: 'POST',
+          headers: {
+            ...headers,
+            'Content-Type': 'application/json',
+            Prefer: 'return=minimal',
+          },
+          body: JSON.stringify({ id: nextId, name: newProd.name, price: newProd.price, unit: newProd.unit }),
+        });
+      }
     } catch {}
 
     this.products.unshift(newProd);
@@ -1162,6 +1379,7 @@ class DatabaseStore {
     prod.updated_at = new Date().toISOString();
     this.addAudit('owner', actor, 'UPDATE_STOCK', prod.id, `${prod.name} stock set to ${prod.stock_quantity}`);
     this.persist();
+    this.pushProductUpdateToSupabase(prod).catch(() => {});
     return prod;
   }
 
@@ -1915,6 +2133,7 @@ class DatabaseStore {
     this.riders.push(newRider);
     this.addAudit('owner', actor, 'ADD_RIDER', id, `Added rider ${data.name}`);
     this.persist();
+    this.syncRiderToSupabase(newRider).catch(() => {});
     const { pin_hash: _omit, ...safe } = newRider;
     return safe;
   }
@@ -2251,6 +2470,7 @@ class DatabaseStore {
     this.settings = { ...this.settings, ...updates };
     this.addAudit('owner', actor, 'UPDATE_SETTINGS', undefined, 'Updated shop settings');
     this.persist();
+    this.syncSettingsToSupabase().catch(() => {});
     return this.settings;
   }
 
@@ -2492,76 +2712,13 @@ class DatabaseStore {
 
     let syncedSettings = false;
     if (status.tables.shop_settings?.exists) {
-      try {
-        const { url, headers } = getSupabaseHeaders(true);
-        const r = await fetch(`${url}/rest/v1/shop_settings?on_conflict=id`, {
-          method: 'POST',
-          headers: {
-            ...headers,
-            'Content-Type': 'application/json',
-            Prefer: 'resolution=merge-duplicates,return=minimal',
-          },
-          body: JSON.stringify({
-            id: 1,
-            shop_name: this.settings.shopNameEn,
-            shop_name_ur: this.settings.shopNameUr,
-            whatsapp: this.settings.whatsapp,
-            open_hours: this.settings.openHours || '7 AM – 10 PM',
-            announcement_active: Boolean(this.settings.announcementActive),
-            announcement_ur: this.settings.announcementUr || '',
-            announcement_en: this.settings.announcementEn || '',
-            base_delivery_fee: this.settings.baseDeliveryFee,
-            base_km: this.settings.baseKm,
-            extra_km_rate: this.settings.extraKmRate,
-            loyalty_enabled: this.settings.loyaltyEnabled !== false,
-            loyalty_points_per_100: this.settings.loyaltyPointsPer100Rs ?? 5,
-            loyalty_point_value_rs: this.settings.loyaltyPointValueRs ?? 1,
-            jazzcash_account: this.settings.jazzCashAccount,
-            jazzcash_till_id: this.settings.jazzCashTillId,
-            jazzcash_iban: this.settings.jazzCashIban,
-            jazzcash_personal_account: this.settings.jazzCashPersonalAccount || '',
-            jazzcash_personal_title: this.settings.jazzCashPersonalTitle || 'HAMID ALI',
-            easypaisa_account: this.settings.easypaisaAccount || '',
-            easypaisa_title: this.settings.easypaisaTitle || 'HAMID ALI',
-            raast_id: this.settings.raastId,
-            bank_name: this.settings.bankName,
-            bank_account_title: this.settings.bankAccountTitle,
-            bank_account_number: this.settings.bankAccountNumber,
-            bank_iban: this.settings.bankIban,
-            require_delivery_otp: Boolean(this.settings.requireDeliveryOtp),
-            updated_at: new Date().toISOString(),
-          }),
-        });
-        syncedSettings = r.ok;
-      } catch {}
+      syncedSettings = await this.syncSettingsToSupabase();
     }
 
     let syncedRiders = 0;
     if (status.tables.riders?.exists) {
-      const { url, headers } = getSupabaseHeaders(true);
       for (const rdr of this.riders) {
-        try {
-          const r = await fetch(`${url}/rest/v1/riders?on_conflict=id`, {
-            method: 'POST',
-            headers: {
-              ...headers,
-              'Content-Type': 'application/json',
-              Prefer: 'resolution=merge-duplicates,return=minimal',
-            },
-            body: JSON.stringify({
-              id: rdr.id,
-              name: rdr.name,
-              phone: rdr.phone,
-              vehicle_type: rdr.vehicle_type,
-              vehicle_reg: rdr.vehicle_reg,
-              is_active: rdr.is_active,
-              current_lat: rdr.current_location?.lat ?? null,
-              current_lng: rdr.current_location?.lng ?? null,
-              location_updated_at: rdr.current_location?.updated_at ?? null,
-            }),
-          });
-          if (r.ok) syncedRiders += 1;
-        } catch {}
+        if (await this.syncRiderToSupabase(rdr)) syncedRiders += 1;
       }
     }
 
