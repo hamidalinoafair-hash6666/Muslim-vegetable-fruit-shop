@@ -22,6 +22,7 @@ import { AppLanguage, ShopSettings } from '../types';
 import { t } from '../utils/translations';
 import { buildGeneralWhatsAppUrl } from '../utils/calculations';
 import { DEFAULT_SHOP_SETTINGS } from '../data/initialData';
+import { getShopTheme } from '../utils/themes';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface NavbarProps {
@@ -71,6 +72,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const tr = t(lang);
+  const theme = getShopTheme(settings.themePreset);
   const cleanWaDigits = (settings.whatsapp || '923007466664').replace(/\D/g, '') || '923007466664';
   const topWhatsAppUrl = buildGeneralWhatsAppUrl(
     `السلام علیکم ${settings.shopNameUr || tr.shopName}! مجھے معلومات یا آرڈر کے لیے رابطہ کرنا ہے۔`,
@@ -87,7 +89,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       )}
       {/* Top Khanewal Delivery Ribbon */}
-      <div className="bg-emerald-900 text-emerald-50 text-[11px] sm:text-xs py-1.5 px-3 sm:px-6">
+      <div className={`${theme.ribbonBg} text-[11px] sm:text-xs py-1.5 px-3 sm:px-6`}>
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-medium">
             <span className="inline-block w-2 h-2 rounded-full bg-amber-400" />
@@ -137,7 +139,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           onClick={onNavigateHome}
           className="flex items-center gap-2.5 min-w-0 text-start cursor-pointer"
         >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-800 to-emerald-600 text-amber-300 flex items-center justify-center font-bold text-lg shadow-sm shrink-0 border border-emerald-500/30">
+          <div className={`w-10 h-10 rounded-xl ${theme.brandBadge} flex items-center justify-center font-bold text-lg shadow-sm shrink-0 border`}>
             م
           </div>
           <div className="min-w-0">
@@ -172,7 +174,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             title={lang === 'ur' ? 'تازہ سبزیاں دیکھیں' : 'Browse fresh vegetables'}
             className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
               activeCategory === 'vegetables'
-                ? 'bg-emerald-800 text-white shadow-xs'
+                ? `${theme.activeNav} shadow-xs`
                 : 'text-slate-700 hover:bg-emerald-50'
             }`}
           >
@@ -186,7 +188,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             title={lang === 'ur' ? 'موسمی تازہ پھل دیکھیں' : 'Browse fresh fruits'}
             className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
               activeCategory === 'fruits'
-                ? 'bg-emerald-800 text-white shadow-xs'
+                ? `${theme.activeNav} shadow-xs`
                 : 'text-slate-700 hover:bg-emerald-50'
             }`}
           >
@@ -248,7 +250,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             aria-label={lang === 'ur' ? 'آپ کی ٹوکری' : 'Your Shopping Cart'}
             title={lang === 'ur' ? 'یہ آپ کی خریداری کی ٹوکری ہے — بل دیکھنے اور آرڈر مکمل کرنے کے لیے دبائیں' : 'Your Shopping Cart — click to review items & checkout'}
             data-testid="navbar-cart-button"
-            className="relative flex items-center gap-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-3 sm:px-4 py-2 text-xs sm:text-sm font-extrabold text-white shadow-md border border-emerald-600 transition cursor-pointer"
+            className={`relative flex items-center gap-2 rounded-xl ${theme.cartBtn} px-3 sm:px-4 py-2 text-xs sm:text-sm font-extrabold text-white shadow-md border transition cursor-pointer`}
           >
             <ShoppingBasket className="w-6 h-6 sm:w-7 sm:h-7 text-amber-300 shrink-0" />
             <div className="flex flex-col items-start leading-tight text-start">
@@ -295,7 +297,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           type="button"
           onClick={onNavigateHome}
           className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl ${
-            activeCategory === 'all' ? 'bg-emerald-800 text-white' : 'text-slate-700'
+            activeCategory === 'all' ? theme.activeNav : 'text-slate-700'
           }`}
         >
           <Home className="w-5 h-5" />
@@ -305,7 +307,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           type="button"
           onClick={() => onSelectCategory('vegetables')}
           className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl ${
-            activeCategory === 'vegetables' ? 'bg-emerald-800 text-white' : 'text-slate-700'
+            activeCategory === 'vegetables' ? theme.activeNav : 'text-slate-700'
           }`}
         >
           <Carrot className="w-5 h-5" />
@@ -315,7 +317,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           type="button"
           onClick={() => onSelectCategory('fruits')}
           className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl ${
-            activeCategory === 'fruits' ? 'bg-emerald-800 text-white' : 'text-slate-700'
+            activeCategory === 'fruits' ? theme.activeNav : 'text-slate-700'
           }`}
         >
           <Apple className="w-5 h-5" />

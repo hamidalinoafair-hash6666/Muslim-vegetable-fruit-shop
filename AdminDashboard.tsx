@@ -37,6 +37,7 @@ import {
   Store,
   Award,
   Plug,
+  Palette,
 } from 'lucide-react';
 import {
   AppLanguage,
@@ -64,6 +65,7 @@ import { DEFAULT_SHOP_SETTINGS, KHANEWAL_LOCATIONS } from '../data/initialData';
 import { api, tokenStore } from '../lib/api';
 import { supabase } from '../lib/supabaseClient';
 import { buildOrderWhatsAppUrl, calculateDeliveryFee } from '../utils/calculations';
+import { SHOP_THEMES, ThemePresetId } from '../utils/themes';
 import { LiveDeliveryMap } from './LiveDeliveryMap';
 
 interface AdminDashboardProps {
@@ -338,14 +340,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    setShowPassword(false);
+    setAuthError('');
     api
       .getOwnerAuthStatus()
       .then((st) => setAuthStatus(st))
-      .catch(() => {});
+      .catch((err: any) => {
+        if (err?.message) {
+          setAuthError((prev) => prev || err.message);
+        }
+      });
 
     api.verifyOwnerSession().then(async (res) => {
       if (res.authenticated) {
         setAuthenticated(true);
+        setAuthError('');
         loadAllAdminData();
       } else {
         // Check if owner returned from a Gmail Magic Link / active Supabase session
@@ -355,6 +364,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           if (sbEmail === AUTHORIZED_EMAIL && data.session?.access_token) {
             await api.loginOwner({ supabaseAccessToken: data.session.access_token });
             setAuthenticated(true);
+            setAuthError('');
             loadAllAdminData();
             return;
           }
@@ -829,20 +839,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </p>
                   <input
                     type="text"
+                    dir="ltr"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    autoComplete="username"
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
                     placeholder="hamid ali or hamidalinoafair@gmail.com"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-mono-num"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-mono-num text-left"
                   />
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder="Create strong owner password (6+ chars)"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
+                  <div className="relative" dir="ltr">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      dir="ltr"
+                      required
+                      minLength={6}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      autoComplete="new-password"
+                      value={passwordInput}
+                      onChange={(e) => setPasswordInput(e.target.value)}
+                      placeholder="Create strong owner password (6+ chars)"
+                      className="w-full px-3.5 py-2.5 pr-12 rounded-xl border border-slate-300 text-sm text-left"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute inset-y-0 right-1 flex items-center px-2.5 text-slate-500 hover:text-emerald-800 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                   {authError && <p className="text-xs font-bold text-rose-700">{authError}</p>}
                   <button
                     type="submit"
@@ -903,31 +933,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </label>
                         <input
                           type="text"
+                          dir="ltr"
                           required
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          autoComplete="username"
                           value={emailInput}
                           onChange={(e) => setEmailInput(e.target.value)}
                           placeholder="hamid ali or hamidalinoafair@gmail.com"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono-num"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono-num text-left"
                         />
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">
                           {lang === 'ur' ? 'مالک کا پاسورڈ' : 'Owner Password'}
                         </label>
-                        <div className="relative">
+                        <div className="relative" dir="ltr">
                           <input
                             type={showPassword ? 'text' : 'password'}
+                            dir="ltr"
                             required
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            autoComplete="current-password"
                             value={passwordInput}
                             onChange={(e) => setPasswordInput(e.target.value)}
                             placeholder={lang === 'ur' ? 'اپنا پاسورڈ درج کریں' : 'Enter Owner Password'}
-                            className="w-full px-3.5 py-2.5 pe-10 rounded-xl border border-slate-300 text-sm"
+                            className="w-full px-3.5 py-2.5 pr-12 rounded-xl border border-slate-300 text-sm text-left"
                           />
                           <button
                             type="button"
                             onClick={() => setShowPassword((prev) => !prev)}
                             aria-label={showPassword ? 'Hide password' : 'Show password'}
-                            className="absolute inset-y-0 end-2 flex items-center px-1.5 text-slate-500 hover:text-emerald-800 cursor-pointer"
+                            className="absolute inset-y-0 right-1 flex items-center px-2.5 text-slate-500 hover:text-emerald-800 cursor-pointer"
                           >
                             {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
@@ -936,11 +976,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {requires2FA && (
                         <input
                           type="text"
+                          dir="ltr"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
                           required
                           value={totpInput}
                           onChange={(e) => setTotpInput(e.target.value)}
                           placeholder="6-digit 2FA Code"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-amber-400 bg-amber-50 text-sm font-mono-num font-bold"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-amber-400 bg-amber-50 text-sm font-mono-num font-bold text-left"
                         />
                       )}
                       {authError && <p className="text-xs font-bold text-rose-700">{authError}</p>}
@@ -987,24 +1030,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </p>
                         <input
                           type="email"
+                          dir="ltr"
                           required
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          autoComplete="email"
                           value={emailInput.toLowerCase() === 'hamid ali' ? AUTHORIZED_EMAIL : emailInput}
                           onChange={(e) => setEmailInput(e.target.value)}
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono-num"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono-num text-left"
                         />
-                        <div className="relative">
+                        <div className="relative" dir="ltr">
                           <input
                             type={showPassword ? 'text' : 'password'}
+                            dir="ltr"
                             required
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            autoComplete="current-password"
                             value={passwordInput}
                             onChange={(e) => setPasswordInput(e.target.value)}
                             placeholder="Supabase Account Password"
-                            className="w-full px-3.5 py-2.5 pe-10 rounded-xl border border-slate-300 text-sm"
+                            className="w-full px-3.5 py-2.5 pr-12 rounded-xl border border-slate-300 text-sm text-left"
                           />
                           <button
                             type="button"
                             onClick={() => setShowPassword((prev) => !prev)}
-                            className="absolute inset-y-0 end-2 flex items-center px-1.5 text-slate-500 hover:text-emerald-800 cursor-pointer"
+                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                            className="absolute inset-y-0 right-1 flex items-center px-2.5 text-slate-500 hover:text-emerald-800 cursor-pointer"
                           >
                             {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
@@ -1065,16 +1119,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <form onSubmit={handleVerifyEmailOtpAndRecover} className="space-y-2 pt-1">
                             <input
                               type="text"
+                              dir="ltr"
+                              inputMode="numeric"
+                              autoComplete="one-time-code"
                               required
                               value={emailOtpCode}
                               onChange={(e) => setEmailOtpCode(e.target.value)}
                               placeholder={lang === 'ur' ? 'Gmail میں آیا OTP کوڈ درج کریں' : 'Enter Email OTP Code'}
-                              className="w-full px-3 py-2 rounded-xl border border-emerald-400 bg-white text-sm font-mono-num font-bold"
+                              className="w-full px-3 py-2 rounded-xl border border-emerald-400 bg-white text-sm font-mono-num font-bold text-left"
                             />
-                            <div className="relative">
+                            <div className="relative" dir="ltr">
                               <input
                                 type={showPassword ? 'text' : 'password'}
+                                dir="ltr"
                                 minLength={6}
+                                autoCapitalize="none"
+                                autoCorrect="off"
+                                spellCheck={false}
+                                autoComplete="new-password"
                                 value={emailResetNewPwd}
                                 onChange={(e) => setEmailResetNewPwd(e.target.value)}
                                 placeholder={
@@ -1082,12 +1144,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     ? 'اپنا نیا ایڈمن پاسورڈ لکھیں (کم از کم 6 حروف)'
                                     : 'New Owner Password (6+ chars, optional)'
                                 }
-                                className="w-full px-3 py-2 pe-10 rounded-xl border border-emerald-400 bg-white text-sm"
+                                className="w-full px-3 py-2 pr-12 rounded-xl border border-emerald-400 bg-white text-sm text-left"
                               />
                               <button
                                 type="button"
                                 onClick={() => setShowPassword((prev) => !prev)}
-                                className="absolute inset-y-0 end-2 flex items-center px-1.5 text-slate-500 cursor-pointer"
+                                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                className="absolute inset-y-0 right-1 flex items-center px-2.5 text-slate-500 cursor-pointer"
                               >
                                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                               </button>
@@ -1117,36 +1180,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </p>
                         <input
                           type="text"
+                          dir="ltr"
                           required
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          autoComplete="username"
                           value={emailInput}
                           onChange={(e) => setEmailInput(e.target.value)}
                           placeholder="hamid ali or hamidalinoafair@gmail.com"
-                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-mono-num"
+                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-mono-num text-left"
                         />
                         {recoveryStep === 'verify' && (
                           <>
                             <input
                               type="text"
+                              dir="ltr"
+                              inputMode="numeric"
+                              autoComplete="one-time-code"
                               required
                               value={recoveryCodeInput}
                               onChange={(e) => setRecoveryCodeInput(e.target.value)}
                               placeholder="6-digit Recovery Code"
-                              className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-mono-num"
+                              className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-mono-num text-left"
                             />
-                            <div className="relative">
+                            <div className="relative" dir="ltr">
                               <input
                                 type={showPassword ? 'text' : 'password'}
+                                dir="ltr"
                                 required
                                 minLength={6}
+                                autoCapitalize="none"
+                                autoCorrect="off"
+                                spellCheck={false}
+                                autoComplete="new-password"
                                 value={newPasswordInput}
                                 onChange={(e) => setNewPasswordInput(e.target.value)}
                                 placeholder="New Password (6+ chars)"
-                                className="w-full px-3.5 py-2 pe-10 rounded-xl border border-slate-300 bg-white text-sm"
+                                className="w-full px-3.5 py-2 pr-12 rounded-xl border border-slate-300 bg-white text-sm text-left"
                               />
                               <button
                                 type="button"
                                 onClick={() => setShowPassword((prev) => !prev)}
-                                className="absolute inset-y-0 end-2 flex items-center px-1.5 text-slate-500 cursor-pointer"
+                                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                className="absolute inset-y-0 right-1 flex items-center px-2.5 text-slate-500 cursor-pointer"
                               >
                                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                               </button>
@@ -1893,6 +1970,134 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </div>
                     </div>
 
+                    {/* 5. Theme, Colors, Urdu Font & Hero Heading */}
+                    <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+                      <h3 className="font-extrabold text-sm text-emerald-950 flex items-center gap-2">
+                        <Palette className="w-4 h-4 text-emerald-700" />
+                        {lang === 'ur'
+                          ? 'ویب سائٹ تھیم، رنگ، اردو فونٹ اور ہوم ہیڈنگ'
+                          : 'Website Theme, Colors, Urdu Font & Hero Text'}
+                      </h3>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-[11px] font-bold text-slate-600">
+                          {lang === 'ur' ? 'کلر تھیم منتخب کریں (1 کلک میں پورا رنگ بدلیں):' : 'Select Color Theme:'}
+                        </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                          {(Object.keys(SHOP_THEMES) as ThemePresetId[]).map((presetKey) => {
+                            const preset = SHOP_THEMES[presetKey];
+                            const selected = (settings.themePreset || 'emerald_gold') === presetKey;
+                            return (
+                              <button
+                                key={presetKey}
+                                type="button"
+                                onClick={() => setSettings({ ...settings, themePreset: presetKey })}
+                                className={`flex items-center gap-2 p-2.5 rounded-xl border text-start transition cursor-pointer ${
+                                  selected
+                                    ? 'border-emerald-700 bg-emerald-50 ring-2 ring-emerald-500/30 font-extrabold'
+                                    : 'border-slate-200 hover:bg-slate-50 font-semibold'
+                                }`}
+                              >
+                                <span className="flex items-center shrink-0">
+                                  <span
+                                    className="w-4 h-4 rounded-full border border-black/15"
+                                    style={{ backgroundColor: preset.swatchPrimary }}
+                                  />
+                                  <span
+                                    className="w-3.5 h-3.5 rounded-full -ms-1.5 border border-black/15"
+                                    style={{ backgroundColor: preset.swatchAccent }}
+                                  />
+                                </span>
+                                <span className="text-[11px] leading-tight">
+                                  {lang === 'ur' ? preset.labelUr : preset.labelEn}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                            {lang === 'ur' ? 'اردو لکھائی کا فونٹ (Font Style)' : 'Urdu Typography Style'}
+                          </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSettings({ ...settings, urduFontStyle: 'naskh' })}
+                              className={`py-2 px-3 rounded-xl border text-xs cursor-pointer ${
+                                (settings.urduFontStyle || 'naskh') === 'naskh'
+                                  ? 'border-emerald-700 bg-emerald-50 text-emerald-950 font-extrabold'
+                                  : 'border-slate-200 text-slate-700 font-semibold'
+                              }`}
+                            >
+                              {lang === 'ur' ? 'نسخ فونٹ (صاف اور تیز)' : 'Naskh (Clean)'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSettings({ ...settings, urduFontStyle: 'nastaliq' })}
+                              className={`py-2 px-3 rounded-xl border text-xs font-nastaliq cursor-pointer ${
+                                settings.urduFontStyle === 'nastaliq'
+                                  ? 'border-emerald-700 bg-emerald-50 text-emerald-950 font-extrabold'
+                                  : 'border-slate-200 text-slate-700 font-semibold'
+                              }`}
+                            >
+                              {lang === 'ur' ? 'نستعلیق فونٹ (روایتی)' : 'Nastaliq (Classic)'}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex items-center">
+                          {lang === 'ur'
+                            ? 'نیچے دیے گئے خانے خالی چھوڑنے پر دکان کا خودکار خانیوال ڈیلیوری پیغام دکھائی دے گا۔'
+                            : 'Leave Hero fields blank to keep the automatic live Khanewal delivery text.'}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">Hero Main Heading (Urdu)</label>
+                          <input
+                            type="text"
+                            value={settings.heroTitleUr || ''}
+                            onChange={(e) => setSettings({ ...settings, heroTitleUr: e.target.value })}
+                            placeholder="خانیوال میں تازہ منڈی ریٹس پر سبزیاں اور پھل..."
+                            className="w-full px-3 py-1.5 rounded-lg border border-slate-300"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">Hero Main Heading (English)</label>
+                          <input
+                            type="text"
+                            value={settings.heroTitleEn || ''}
+                            onChange={(e) => setSettings({ ...settings, heroTitleEn: e.target.value })}
+                            placeholder="Fresh Khanewal Mandi Vegetables & Fruits..."
+                            className="w-full px-3 py-1.5 rounded-lg border border-slate-300"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">Hero Subtitle (Urdu, optional)</label>
+                          <input
+                            type="text"
+                            value={settings.heroSubtitleUr || ''}
+                            onChange={(e) => setSettings({ ...settings, heroSubtitleUr: e.target.value })}
+                            placeholder="خالی چھوڑیں یا اپنا پیغام لکھیں"
+                            className="w-full px-3 py-1.5 rounded-lg border border-slate-300"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 mb-1">Hero Subtitle (English, optional)</label>
+                          <input
+                            type="text"
+                            value={settings.heroSubtitleEn || ''}
+                            onChange={(e) => setSettings({ ...settings, heroSubtitleEn: e.target.value })}
+                            placeholder="Leave blank for automatic rate summary"
+                            className="w-full px-3 py-1.5 rounded-lg border border-slate-300"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
                     <button
                       type="submit"
                       disabled={savingSettings}
@@ -1903,8 +2108,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           ? 'تمام سیٹنگز محفوظ ہو رہی ہیں...'
                           : 'Saving All Store Settings...'
                         : lang === 'ur'
-                        ? 'دکان، ڈیلیوری، ادائیگی اور لائلٹی سیٹنگز محفوظ کریں ✓'
-                        : 'Save All Store, Delivery, Payment & Loyalty Settings ✓'}
+                        ? 'دکان، تھیم، ڈیلیوری، ادائیگی اور لائلٹی سیٹنگز محفوظ کریں ✓'
+                        : 'Save All Store, Theme, Delivery, Payment & Loyalty Settings ✓'}
                     </button>
                   </form>
                 </div>
