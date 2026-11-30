@@ -6,9 +6,9 @@ import {
   calculateWeightFromMoney,
   isCoordinatesInKhanewal,
   validateKhanewalAddress,
-} from '../src/utils/calculations';
-import { DeliveryAreaOption } from '../src/types';
-import { KHANEWAL_LOCATIONS } from '../src/data/initialData';
+} from '../src/utils/calculations.js';
+import { DeliveryAreaOption } from '../src/types/index.js';
+import { KHANEWAL_LOCATIONS } from '../src/data/initialData.js';
 
 export interface ValidationResult<T> {
   isValid: boolean;

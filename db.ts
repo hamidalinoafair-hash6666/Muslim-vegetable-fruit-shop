@@ -9,7 +9,7 @@ import {
   SUPABASE_PROJECT_CONFIG,
   enrichSupabaseVegetableRow,
   normalizeSupabaseUrl,
-} from '../src/data/initialData';
+} from '../src/data/initialData.js';
 import {
   Product,
   Order,
@@ -25,11 +25,15 @@ import {
   CustomerComplaint,
   CustomerDirectoryEntry,
   AuditLogEntry,
-} from '../src/types';
-import { createDatabaseBackup } from './backupService';
-import { hashSecret, verifySecret, AUTHORIZED_OWNER_EMAIL, getServerOwnerSupabaseJwt } from './auth';
+} from '../src/types/index.js';
+import { createDatabaseBackup } from './backupService.js';
+import { hashSecret, verifySecret, AUTHORIZED_OWNER_EMAIL, getServerOwnerSupabaseJwt } from './auth.js';
 
-const DATA_DIR = process.env.VERCEL
+const IS_SERVERLESS = Boolean(
+  process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME
+);
+
+const DATA_DIR = IS_SERVERLESS
   ? path.join('/tmp', 'mvfs_data')
   : path.resolve(process.cwd(), 'server', 'data');
 const STORE_FILE = path.join(DATA_DIR, 'store.json');
@@ -626,6 +630,12 @@ class DatabaseStore {
             bankAccountNumber: r.bank_account_number || this.settings.bankAccountNumber,
             bankIban: r.bank_iban || this.settings.bankIban,
             requireDeliveryOtp: Boolean(r.require_delivery_otp ?? this.settings.requireDeliveryOtp),
+            themePreset: r.theme_preset || this.settings.themePreset || 'emerald_gold',
+            urduFontStyle: r.urdu_font_style === 'nastaliq' ? 'nastaliq' : (this.settings.urduFontStyle || 'naskh'),
+            heroTitleUr: r.hero_title_ur ?? this.settings.heroTitleUr ?? '',
+            heroTitleEn: r.hero_title_en ?? this.settings.heroTitleEn ?? '',
+            heroSubtitleUr: r.hero_subtitle_ur ?? this.settings.heroSubtitleUr ?? '',
+            heroSubtitleEn: r.hero_subtitle_en ?? this.settings.heroSubtitleEn ?? '',
           };
         }
       }
@@ -892,6 +902,46 @@ class DatabaseStore {
   public async syncSettingsToSupabase(): Promise<boolean> {
     try {
       const { url, headers } = getSupabaseHeaders(true);
+      const basePayload = {
+        id: 1,
+        shop_name: this.settings.shopNameEn,
+        shop_name_ur: this.settings.shopNameUr,
+        whatsapp: this.settings.whatsapp,
+        open_hours: this.settings.openHours || '7 AM – 10 PM',
+        announcement_active: Boolean(this.settings.announcementActive),
+        announcement_ur: this.settings.announcementUr || '',
+        announcement_en: this.settings.announcementEn || '',
+        base_delivery_fee: this.settings.baseDeliveryFee,
+        base_km: this.settings.baseKm,
+        extra_km_rate: this.settings.extraKmRate,
+        loyalty_enabled: this.settings.loyaltyEnabled !== false,
+        loyalty_points_per_100: this.settings.loyaltyPointsPer100Rs ?? 5,
+        loyalty_point_value_rs: this.settings.loyaltyPointValueRs ?? 1,
+        jazzcash_account: this.settings.jazzCashAccount,
+        jazzcash_till_id: this.settings.jazzCashTillId,
+        jazzcash_iban: this.settings.jazzCashIban,
+        jazzcash_personal_account: this.settings.jazzCashPersonalAccount || '',
+        jazzcash_personal_title: this.settings.jazzCashPersonalTitle || 'HAMID ALI',
+        easypaisa_account: this.settings.easypaisaAccount || '',
+        easypaisa_title: this.settings.easypaisaTitle || 'HAMID ALI',
+        raast_id: this.settings.raastId,
+        bank_name: this.settings.bankName,
+        bank_account_title: this.settings.bankAccountTitle,
+        bank_account_number: this.settings.bankAccountNumber,
+        bank_iban: this.settings.bankIban,
+        require_delivery_otp: Boolean(this.settings.requireDeliveryOtp),
+        updated_at: new Date().toISOString(),
+      };
+      const extendedPayload = {
+        ...basePayload,
+        theme_preset: this.settings.themePreset || 'emerald_gold',
+        urdu_font_style: this.settings.urduFontStyle || 'naskh',
+        hero_title_ur: this.settings.heroTitleUr || '',
+        hero_title_en: this.settings.heroTitleEn || '',
+        hero_subtitle_ur: this.settings.heroSubtitleUr || '',
+        hero_subtitle_en: this.settings.heroSubtitleEn || '',
+      };
+
       const r = await fetch(`${url}/rest/v1/shop_settings?on_conflict=id`, {
         method: 'POST',
         headers: {
@@ -899,38 +949,21 @@ class DatabaseStore {
           'Content-Type': 'application/json',
           Prefer: 'resolution=merge-duplicates,return=minimal',
         },
-        body: JSON.stringify({
-          id: 1,
-          shop_name: this.settings.shopNameEn,
-          shop_name_ur: this.settings.shopNameUr,
-          whatsapp: this.settings.whatsapp,
-          open_hours: this.settings.openHours || '7 AM – 10 PM',
-          announcement_active: Boolean(this.settings.announcementActive),
-          announcement_ur: this.settings.announcementUr || '',
-          announcement_en: this.settings.announcementEn || '',
-          base_delivery_fee: this.settings.baseDeliveryFee,
-          base_km: this.settings.baseKm,
-          extra_km_rate: this.settings.extraKmRate,
-          loyalty_enabled: this.settings.loyaltyEnabled !== false,
-          loyalty_points_per_100: this.settings.loyaltyPointsPer100Rs ?? 5,
-          loyalty_point_value_rs: this.settings.loyaltyPointValueRs ?? 1,
-          jazzcash_account: this.settings.jazzCashAccount,
-          jazzcash_till_id: this.settings.jazzCashTillId,
-          jazzcash_iban: this.settings.jazzCashIban,
-          jazzcash_personal_account: this.settings.jazzCashPersonalAccount || '',
-          jazzcash_personal_title: this.settings.jazzCashPersonalTitle || 'HAMID ALI',
-          easypaisa_account: this.settings.easypaisaAccount || '',
-          easypaisa_title: this.settings.easypaisaTitle || 'HAMID ALI',
-          raast_id: this.settings.raastId,
-          bank_name: this.settings.bankName,
-          bank_account_title: this.settings.bankAccountTitle,
-          bank_account_number: this.settings.bankAccountNumber,
-          bank_iban: this.settings.bankIban,
-          require_delivery_otp: Boolean(this.settings.requireDeliveryOtp),
-          updated_at: new Date().toISOString(),
-        }),
+        body: JSON.stringify(extendedPayload),
       });
-      return r.ok;
+      if (r.ok) return true;
+
+      // Safe fallback if optional theme/font columns haven't been added via SQL migration yet
+      const fallback = await fetch(`${url}/rest/v1/shop_settings?on_conflict=id`, {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify(basePayload),
+      });
+      return fallback.ok;
     } catch {
       return false;
     }
@@ -1239,7 +1272,7 @@ class DatabaseStore {
       { products: this.products, orders: this.orders, receipts: this.receipts, reviews: this.reviews },
       'automated_daily'
     );
-    if (!process.env.VERCEL) {
+    if (!IS_SERVERLESS) {
       setInterval(() => {
         createDatabaseBackup(
           { products: this.products, orders: this.orders, receipts: this.receipts, reviews: this.reviews },

@@ -1,4 +1,4 @@
-import { DatabaseBackup } from '../src/types';
+import { DatabaseBackup } from '../src/types/index.js';
 
 /**
  * Automated Database Backup & Recovery Service

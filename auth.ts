@@ -3,7 +3,11 @@ import fs from 'fs';
 import path from 'path';
 import { Request, Response, NextFunction } from 'express';
 
-const DATA_DIR = process.env.VERCEL
+const IS_SERVERLESS = Boolean(
+  process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME
+);
+
+const DATA_DIR = IS_SERVERLESS
   ? path.join('/tmp', 'mvfs_data')
   : path.resolve(process.cwd(), 'server', 'data');
 const AUTH_FILE = path.join(DATA_DIR, 'auth_vault.json');
@@ -59,6 +63,14 @@ function getSessionSecret(): string {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
     return process.env.SESSION_SECRET;
   }
+  if (IS_SERVERLESS) {
+    const seed =
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.OWNER_ADMIN_PASSWORD ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      DEFAULT_OWNER_PASSWORD_HASH;
+    return crypto.createHmac('sha256', 'mvfs_serverless_session_fallback').update(seed).digest('hex');
+  }
   ensureDataDir();
   if (fs.existsSync(SECRET_FILE)) {
     return fs.readFileSync(SECRET_FILE, 'utf-8').trim();
@@ -90,8 +102,9 @@ export function loadOwnerVault(): OwnerVaultRecord {
       if (parsed.passwordHash && parsed.passwordSalt) {
         return parsed;
       }
-      if (process.env.OWNER_ADMIN_PASSWORD) {
-        const { hash, salt } = hashSecret(process.env.OWNER_ADMIN_PASSWORD);
+      const envPwd = (process.env.OWNER_ADMIN_PASSWORD || '').trim();
+      if (envPwd) {
+        const { hash, salt } = hashSecret(envPwd);
         parsed.passwordHash = hash;
         parsed.passwordSalt = salt;
       } else {
@@ -107,8 +120,9 @@ export function loadOwnerVault(): OwnerVaultRecord {
     twoFactorEnabled: false,
     updatedAt: new Date().toISOString(),
   };
-  if (process.env.OWNER_ADMIN_PASSWORD) {
-    const { hash, salt } = hashSecret(process.env.OWNER_ADMIN_PASSWORD);
+  const envPwd = (process.env.OWNER_ADMIN_PASSWORD || '').trim();
+  if (envPwd) {
+    const { hash, salt } = hashSecret(envPwd);
     initial.passwordHash = hash;
     initial.passwordSalt = salt;
   } else {

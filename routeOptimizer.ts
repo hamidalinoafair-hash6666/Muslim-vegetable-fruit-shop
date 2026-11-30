@@ -1,4 +1,4 @@
-import { DeliveryStop, OptimizedRoute } from '../src/types';
+import { DeliveryStop, OptimizedRoute } from '../src/types/index.js';
 
 /**
  * Logistics Delivery Route Optimization Engine
