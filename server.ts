@@ -62,6 +62,24 @@ app.use((_req, res, next) => {
   next();
 });
 
+// Ensure serverless cold starts hydrate Supabase state before serving API requests
+// and flush background Supabase writes before the serverless invocation completes.
+if (process.env.VERCEL) {
+  app.use('/api', async (req, res, next) => {
+    if (req.path !== '/health') {
+      await db.readyPromise.catch(() => {});
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+      const origJson = res.json.bind(res);
+      res.json = ((body: any) => {
+        db.flushPendingSyncs().finally(() => origJson(body));
+        return res;
+      }) as any;
+    }
+    next();
+  });
+}
+
 // =========================================================================
 // 1. AUTHENTICATION (Owner-Only RBAC, Rider PIN Login, Customer Session)
 // =========================================================================
@@ -1643,4 +1661,8 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default app;
