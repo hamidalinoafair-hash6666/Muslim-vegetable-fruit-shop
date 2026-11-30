@@ -1,4 +1,4 @@
-import { AppLanguage, Order, OrderStatus, PaymentStatus } from '../types';
+import { AppLanguage, Order, OrderStatus, PaymentStatus } from '../types/index.js';
 
 export const SHOP_COORDINATES = {
   lat: 30.2985,
