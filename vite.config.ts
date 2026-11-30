@@ -21,7 +21,8 @@ function stripPrivateUploadsFromDist() {
 }
 
 export default defineConfig(() => {
-  const basePath = process.env.VITE_BASE_PATH || (process.env.VERCEL ? '/' : './');
+  const basePath =
+    process.env.VITE_BASE_PATH || (process.env.VERCEL || process.env.NETLIFY ? '/' : './');
   return {
     base: basePath,
     plugins: [

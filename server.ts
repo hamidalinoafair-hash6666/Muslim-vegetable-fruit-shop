@@ -1,4 +1,4 @@
-import './server/env';
+import './server/env.js';
 import express, { Request, Response } from 'express';
 import http from 'http';
 import path from 'path';
@@ -6,7 +6,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import JSZip from 'jszip';
-import { db } from './server/db';
+import { db } from './server/db.js';
 import {
   AUTHORIZED_OWNER_EMAIL,
   checkRateLimit,
@@ -25,16 +25,16 @@ import {
   setServerOwnerSupabaseJwt,
   verifySecret,
   verifyTotpCode,
-} from './server/auth';
+} from './server/auth.js';
 import {
   validateOrderInput,
   validateProductInput,
   validateReceiptInput,
-} from './server/validation';
-import { optimizeDeliveryRoute } from './server/routeOptimizer';
-import { dispatchNotification, getNotificationLogs } from './server/notifications';
-import { createDatabaseBackup, getBackupHistory } from './server/backupService';
-import { runCustomerShoppingAI, runOwnerAdminAI, transcribeVoiceSearchAudio } from './server/aiService';
+} from './server/validation.js';
+import { optimizeDeliveryRoute } from './server/routeOptimizer.js';
+import { dispatchNotification, getNotificationLogs } from './server/notifications.js';
+import { createDatabaseBackup, getBackupHistory } from './server/backupService.js';
+import { runCustomerShoppingAI, runOwnerAdminAI, transcribeVoiceSearchAudio } from './server/aiService.js';
 import {
   SHOP_COORDINATES,
   calculateDeliveryFee,
@@ -42,8 +42,8 @@ import {
   calculateWeightFromMoney,
   isCoordinatesInKhanewal,
   validateKhanewalAddress,
-} from './src/utils/calculations';
-import { KHANEWAL_LOCATIONS, SUPABASE_PROJECT_CONFIG, normalizeSupabaseUrl } from './src/data/initialData';
+} from './src/utils/calculations.js';
+import { KHANEWAL_LOCATIONS, SUPABASE_PROJECT_CONFIG, normalizeSupabaseUrl } from './src/data/initialData.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -62,9 +62,13 @@ app.use((_req, res, next) => {
   next();
 });
 
+const IS_SERVERLESS = Boolean(
+  process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME
+);
+
 // Ensure serverless cold starts hydrate Supabase state before serving API requests
 // and flush background Supabase writes before the serverless invocation completes.
-if (process.env.VERCEL) {
+if (IS_SERVERLESS) {
   app.use('/api', async (req, res, next) => {
     if (req.path !== '/health') {
       await db.readyPromise.catch(() => {});
@@ -1621,7 +1625,8 @@ async function startServer() {
   const isHmrDisabled = process.env.DISABLE_HMR === 'true';
 
   if (!isProduction) {
-    const { createServer: createViteServer } = await import('vite');
+    const viteModule = 'vite';
+    const { createServer: createViteServer } = await import(/* @vite-ignore */ viteModule);
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -1661,7 +1666,7 @@ async function startServer() {
   });
 }
 
-if (!process.env.VERCEL) {
+if (!IS_SERVERLESS) {
   startServer();
 }
 
