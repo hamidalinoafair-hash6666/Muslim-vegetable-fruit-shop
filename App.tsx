@@ -33,6 +33,7 @@ import { api } from './lib/api';
 import { getPendingOfflineOrders } from './lib/offlineQueue';
 import { t } from './utils/translations';
 import { buildGeneralWhatsAppUrl } from './utils/calculations';
+import { getShopTheme } from './utils/themes';
 import { Navbar } from './components/Navbar';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
@@ -102,11 +103,20 @@ export default function App() {
   };
 
   const tr = t(lang);
+  const theme = getShopTheme(settings.themePreset);
 
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr';
   }, [lang]);
+
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme.themeColorMeta);
+    if (settings.shopNameUr || settings.shopNameEn) {
+      document.title = `${settings.shopNameUr || 'مسلم ویجیٹیبل اینڈ فروٹ شاپ'} | ${settings.shopNameEn || 'Muslim Vegetable & Fruit Shop'}`;
+    }
+  }, [theme.themeColorMeta, settings.shopNameUr, settings.shopNameEn]);
 
   useEffect(() => {
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
@@ -422,8 +432,27 @@ export default function App() {
     settings.whatsapp
   );
 
+  const urduFontClass =
+    lang === 'ur'
+      ? settings.urduFontStyle === 'nastaliq'
+        ? 'font-nastaliq'
+        : 'font-urdu'
+      : '';
+  const heroHeading =
+    lang === 'ur'
+      ? settings.heroTitleUr?.trim() ||
+        'خانیوال میں تازہ منڈی ریٹس پر سبزیاں اور پھل — وزن یا اپنی مرضی کے روپے لکھ کر خریدیں'
+      : settings.heroTitleEn?.trim() ||
+        'Fresh Khanewal Mandi Vegetables & Fruits — Order by Weight or Exact Rupee Amount';
+  const heroSubtitle =
+    lang === 'ur'
+      ? settings.heroSubtitleUr?.trim() ||
+        `چاہے 10 روپے کا دھنیا ہو، 50 روپے کے آلو یا 5 کلو پھل — اپنی مرضی کا وزن یا رقم لکھیں۔ کیمپ چوک خانیوال سے ${baseKm} کلومیٹر تک ${baseFee} روپے ڈیلیوری، اس کے بعد ہر اضافی کلومیٹر پر +${extraKm} روپے (جزوی کلومیٹر اوپر راؤنڈ ہوگا)۔`
+      : settings.heroSubtitleEn?.trim() ||
+        `Order Rs 10, Rs 20, Rs 50, or exact grams/kilograms at live daily Khanewal rates. Delivery Rs ${baseFee} up to ${baseKm} km + Rs ${extraKm} per additional km (fractional km rounded up).`;
+
   return (
-    <div className={`min-h-screen bg-[#fafaf8] text-slate-900 ${lang === 'ur' ? 'font-urdu' : ''}`}>
+    <div className={`min-h-screen ${theme.pageBg} text-slate-900 ${urduFontClass}`}>
       <Navbar
         lang={lang}
         settings={settings}
@@ -461,7 +490,7 @@ export default function App() {
       />
 
       {/* Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-emerald-950 via-emerald-900 to-emerald-800 text-white">
+      <section className={`relative overflow-hidden ${theme.heroSection}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
           <div className="lg:col-span-7 space-y-4">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-xs font-bold">
@@ -470,15 +499,11 @@ export default function App() {
             </div>
 
             <h2 className="text-2xl sm:text-4xl font-extrabold leading-snug">
-              {lang === 'ur'
-                ? 'خانیوال میں تازہ منڈی ریٹس پر سبزیاں اور پھل — وزن یا اپنی مرضی کے روپے لکھ کر خریدیں'
-                : 'Fresh Khanewal Mandi Vegetables & Fruits — Order by Weight or Exact Rupee Amount'}
+              {heroHeading}
             </h2>
 
             <p className="text-xs sm:text-sm text-emerald-100/90 max-w-2xl leading-relaxed">
-              {lang === 'ur'
-                ? `چاہے 10 روپے کا دھنیا ہو، 50 روپے کے آلو یا 5 کلو پھل — اپنی مرضی کا وزن یا رقم لکھیں۔ کیمپ چوک خانیوال سے ${baseKm} کلومیٹر تک ${baseFee} روپے ڈیلیوری، اس کے بعد ہر اضافی کلومیٹر پر +${extraKm} روپے (جزوی کلومیٹر اوپر راؤنڈ ہوگا)۔`
-                : `Order Rs 10, Rs 20, Rs 50, or exact grams/kilograms at live daily Khanewal rates. Delivery Rs ${baseFee} up to ${baseKm} km + Rs ${extraKm} per additional km (fractional km rounded up).`}
+              {heroSubtitle}
             </p>
 
             <div className="flex flex-wrap gap-2.5 pt-1">
