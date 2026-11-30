@@ -8,7 +8,7 @@ import {
   MarketingCampaign,
   ShopSettings,
   Coupon,
-} from '../types';
+} from '../types/index.js';
 
 export const BANK_DETAILS = {
   bank_name: 'Bank Alfalah',
@@ -76,6 +76,12 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   bankInstructionsUr: BANK_DETAILS.instructions_ur,
   bankInstructionsEn: BANK_DETAILS.instructions,
   requireDeliveryOtp: false,
+  themePreset: 'emerald_gold',
+  urduFontStyle: 'naskh',
+  heroTitleUr: '',
+  heroTitleEn: '',
+  heroSubtitleUr: '',
+  heroSubtitleEn: '',
 };
 
 export const SUPABASE_PROJECT_CONFIG = {
