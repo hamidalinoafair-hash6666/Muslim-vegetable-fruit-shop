@@ -440,8 +440,21 @@ CREATE TABLE IF NOT EXISTS public.shop_settings (
   bank_account_number text,
   bank_iban text,
   require_delivery_otp boolean DEFAULT false,
+  theme_preset text DEFAULT 'emerald_gold',
+  urdu_font_style text DEFAULT 'naskh',
+  hero_title_ur text DEFAULT '',
+  hero_title_en text DEFAULT '',
+  hero_subtitle_ur text DEFAULT '',
+  hero_subtitle_en text DEFAULT '',
   updated_at timestamptz DEFAULT now()
 );
+
+ALTER TABLE public.shop_settings ADD COLUMN IF NOT EXISTS theme_preset text DEFAULT 'emerald_gold';
+ALTER TABLE public.shop_settings ADD COLUMN IF NOT EXISTS urdu_font_style text DEFAULT 'naskh';
+ALTER TABLE public.shop_settings ADD COLUMN IF NOT EXISTS hero_title_ur text DEFAULT '';
+ALTER TABLE public.shop_settings ADD COLUMN IF NOT EXISTS hero_title_en text DEFAULT '';
+ALTER TABLE public.shop_settings ADD COLUMN IF NOT EXISTS hero_subtitle_ur text DEFAULT '';
+ALTER TABLE public.shop_settings ADD COLUMN IF NOT EXISTS hero_subtitle_en text DEFAULT '';
 
 ALTER TABLE public.shop_settings ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Public read shop settings" ON public.shop_settings;
