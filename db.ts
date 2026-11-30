@@ -29,7 +29,9 @@ import {
 import { createDatabaseBackup } from './backupService';
 import { hashSecret, verifySecret, AUTHORIZED_OWNER_EMAIL, getServerOwnerSupabaseJwt } from './auth';
 
-const DATA_DIR = path.resolve(process.cwd(), 'server', 'data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'mvfs_data')
+  : path.resolve(process.cwd(), 'server', 'data');
 const STORE_FILE = path.join(DATA_DIR, 'store.json');
 const PRIVATE_RECEIPTS_DIR = path.join(DATA_DIR, 'private_receipts');
 
@@ -72,14 +74,34 @@ class DatabaseStore {
   public auditLogs: AuditLogEntry[] = [];
   public lastSupabaseSyncAt: string | null = null;
   public supabaseConnected = false;
+  public readyPromise: Promise<void>;
+  private pendingSyncs = new Set<Promise<any>>();
 
   constructor() {
     ensureDirs();
     this.loadOrSeed();
-    this.syncFromSupabaseVegetables()
+    this.readyPromise = this.syncFromSupabaseVegetables()
       .then(() => this.hydrateFromSupabaseTables())
       .catch(() => {});
     this.initAutomatedBackupSchedule();
+  }
+
+  private trackSync<T>(promise: Promise<T>): Promise<T> {
+    const wrapped = promise.catch(() => undefined as unknown as T);
+    this.pendingSyncs.add(wrapped);
+    wrapped.finally(() => {
+      this.pendingSyncs.delete(wrapped);
+    });
+    return wrapped;
+  }
+
+  public async flushPendingSyncs(timeoutMs = 3500): Promise<void> {
+    if (this.pendingSyncs.size === 0) return;
+    const all = Promise.allSettled(Array.from(this.pendingSyncs));
+    await Promise.race([
+      all,
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
   }
 
   public persist() {
@@ -1217,12 +1239,14 @@ class DatabaseStore {
       { products: this.products, orders: this.orders, receipts: this.receipts, reviews: this.reviews },
       'automated_daily'
     );
-    setInterval(() => {
-      createDatabaseBackup(
-        { products: this.products, orders: this.orders, receipts: this.receipts, reviews: this.reviews },
-        'automated_daily'
-      );
-    }, 1000 * 60 * 60 * 24);
+    if (!process.env.VERCEL) {
+      setInterval(() => {
+        createDatabaseBackup(
+          { products: this.products, orders: this.orders, receipts: this.receipts, reviews: this.reviews },
+          'automated_daily'
+        );
+      }, 1000 * 60 * 60 * 24);
+    }
   }
 
   public addAudit(
@@ -1379,7 +1403,7 @@ class DatabaseStore {
     prod.updated_at = new Date().toISOString();
     this.addAudit('owner', actor, 'UPDATE_STOCK', prod.id, `${prod.name} stock set to ${prod.stock_quantity}`);
     this.persist();
-    this.pushProductUpdateToSupabase(prod).catch(() => {});
+    this.trackSync(this.pushProductUpdateToSupabase(prod));
     return prod;
   }
 
@@ -1538,7 +1562,7 @@ class DatabaseStore {
     ord.loyalty_points_earned = pointsEarned;
     ord.loyalty_points_awarded = true;
     ord.loyalty_points_reversed = false;
-    this.syncLoyaltyToSupabase(loyalty, earnTx).catch(() => {});
+    this.trackSync(this.syncLoyaltyToSupabase(loyalty, earnTx));
     return pointsEarned;
   }
 
@@ -1683,7 +1707,7 @@ class DatabaseStore {
     if (appliedCouponRecord) {
       appliedCouponRecord.uses_count = (appliedCouponRecord.uses_count || 0) + 1;
       appliedCouponRecord.updated_at = now;
-      this.syncCouponToSupabase(appliedCouponRecord).catch(() => {});
+      this.trackSync(this.syncCouponToSupabase(appliedCouponRecord));
     }
 
     // Atomically deduct redeemed points from verified available balance
@@ -1699,13 +1723,13 @@ class DatabaseStore {
         created_at: now,
       };
       existingLoyalty.history.unshift(redeemTx);
-      this.syncLoyaltyToSupabase(existingLoyalty, redeemTx).catch(() => {});
+      this.trackSync(this.syncLoyaltyToSupabase(existingLoyalty, redeemTx));
     }
 
     this.orders.unshift(newOrder);
     this.addAudit('customer', newOrder.customer_name, 'CREATE_ORDER', newOrder.id, `New order Rs.${newOrder.total_amount} (${newOrder.payment_method})`);
     this.persist();
-    this.syncOrderToSupabase(newOrder).catch(() => {});
+    this.trackSync(this.syncOrderToSupabase(newOrder));
     return { order: newOrder, duplicate: false };
   }
 
@@ -1780,10 +1804,10 @@ class DatabaseStore {
     }
 
     for (const tx of syncedTxs) {
-      this.syncLoyaltyToSupabase(lAcc, tx).catch(() => {});
+      this.trackSync(this.syncLoyaltyToSupabase(lAcc, tx));
     }
     if (syncedTxs.length === 0 && ord.loyalty_points_reversed) {
-      this.syncLoyaltyToSupabase(lAcc).catch(() => {});
+      this.trackSync(this.syncLoyaltyToSupabase(lAcc));
     }
   }
 
@@ -1862,7 +1886,7 @@ class DatabaseStore {
     });
     this.addAudit(actorRole, actorName, 'UPDATE_ORDER_STATUS', ord.id, `${newStatus}${rejectionReason ? ` (${rejectionReason})` : ''}`);
     this.persist();
-    this.syncOrderToSupabase(ord).catch(() => {});
+    this.trackSync(this.syncOrderToSupabase(ord));
     return ord;
   }
 
@@ -2082,7 +2106,7 @@ class DatabaseStore {
         this.reverseOrRefundLoyaltyOnCancellation(ord, now);
       }
       ord.updated_at = now;
-      this.syncOrderToSupabase(ord).catch(() => {});
+      this.trackSync(this.syncOrderToSupabase(ord));
     }
 
     this.addAudit('owner', ownerName, 'VERIFY_PAYMENT', rcpt.order_id, `Payment ${decision.toUpperCase()} for TID ${rcpt.transaction_ref}`);
@@ -2133,7 +2157,7 @@ class DatabaseStore {
     this.riders.push(newRider);
     this.addAudit('owner', actor, 'ADD_RIDER', id, `Added rider ${data.name}`);
     this.persist();
-    this.syncRiderToSupabase(newRider).catch(() => {});
+    this.trackSync(this.syncRiderToSupabase(newRider));
     const { pin_hash: _omit, ...safe } = newRider;
     return safe;
   }
@@ -2314,7 +2338,7 @@ class DatabaseStore {
     else this.coupons.unshift(record);
     this.addAudit('owner', actor, 'SAVE_COUPON', cleanCode, `${record.discount_type} ${record.value}${assigned.length ? ` (assigned: ${assigned.length})` : ''}`);
     this.persist();
-    this.syncCouponToSupabase(record).catch(() => {});
+    this.trackSync(this.syncCouponToSupabase(record));
     return record;
   }
 
@@ -2325,7 +2349,7 @@ class DatabaseStore {
     this.coupons.splice(idx, 1);
     this.addAudit('owner', actor, 'DELETE_COUPON', cleanCode, `Deleted coupon ${cleanCode}`);
     this.persist();
-    this.deleteCouponFromSupabase(cleanCode).catch(() => {});
+    this.trackSync(this.deleteCouponFromSupabase(cleanCode));
     return true;
   }
 
@@ -2437,7 +2461,7 @@ class DatabaseStore {
     loyalty.history.unshift(adjTx);
     this.addAudit('owner', actor, 'ADJUST_LOYALTY_POINTS', cleanPhone, `${actualChange >= 0 ? '+' : ''}${actualChange} pts (${reason || 'Manual'})`);
     this.persist();
-    this.syncLoyaltyToSupabase(loyalty, adjTx).catch(() => {});
+    this.trackSync(this.syncLoyaltyToSupabase(loyalty, adjTx));
     return loyalty;
   }
 
@@ -2470,7 +2494,7 @@ class DatabaseStore {
     this.settings = { ...this.settings, ...updates };
     this.addAudit('owner', actor, 'UPDATE_SETTINGS', undefined, 'Updated shop settings');
     this.persist();
-    this.syncSettingsToSupabase().catch(() => {});
+    this.trackSync(this.syncSettingsToSupabase());
     return this.settings;
   }
 

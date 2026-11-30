@@ -3,7 +3,9 @@ import fs from 'fs';
 import path from 'path';
 import { Request, Response, NextFunction } from 'express';
 
-const DATA_DIR = path.resolve(process.cwd(), 'server', 'data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'mvfs_data')
+  : path.resolve(process.cwd(), 'server', 'data');
 const AUTH_FILE = path.join(DATA_DIR, 'auth_vault.json');
 const SECRET_FILE = path.join(DATA_DIR, '.session_secret');
 
