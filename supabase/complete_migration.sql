@@ -131,7 +131,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   rejection_reason text,
   payment_reference text,
   payment_datetime timestamptz,
-  assigned_rider_id text REFERENCES public.riders(id),
+  assigned_rider_id text REFERENCES public.riders(id) ON DELETE SET NULL,
   delivery_otp text,
   otp_verified boolean DEFAULT false,
   status_history jsonb DEFAULT '[]'::jsonb,

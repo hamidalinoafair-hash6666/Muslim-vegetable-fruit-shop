@@ -640,56 +640,7 @@ class DatabaseStore {
         }
       }
 
-      // Hydrate riders from Supabase so added/edited/deleted riders stay synced across cold starts
-      const rdrRes = await fetch(`${url}/rest/v1/riders?select=*`, { headers });
-      if (rdrRes.ok) {
-        const rdrRows = (await rdrRes.json()) as any[];
-        if (Array.isArray(rdrRows) && rdrRows.length > 0) {
-          const existingById = new Map(this.riders.map((r) => [r.id, r]));
-          const hydratedRiders: Rider[] = [];
-          for (const row of rdrRows) {
-            if (!row?.id) continue;
-            const prev = existingById.get(String(row.id));
-            if (prev) {
-              hydratedRiders.push({
-                ...prev,
-                name: row.name || prev.name,
-                phone: row.phone || prev.phone,
-                vehicle_type: row.vehicle_type || prev.vehicle_type,
-                vehicle_reg: row.vehicle_reg ?? prev.vehicle_reg,
-                is_active: row.is_active !== undefined ? Boolean(row.is_active) : prev.is_active,
-                current_location: {
-                  ...prev.current_location,
-                  lat: row.current_lat != null ? Number(row.current_lat) : prev.current_location?.lat ?? 30.2985,
-                  lng: row.current_lng != null ? Number(row.current_lng) : prev.current_location?.lng ?? 71.9325,
-                  area_name: prev.current_location?.area_name || 'Camp Chowk, Khanewal',
-                  updated_at: row.location_updated_at || prev.current_location?.updated_at,
-                },
-              });
-            } else {
-              const { hash, salt } = hashSecret('1234');
-              hydratedRiders.push({
-                id: String(row.id),
-                name: String(row.name || 'Rider'),
-                phone: String(row.phone || ''),
-                vehicle_type: row.vehicle_type || 'Motorcycle (Insulated Box)',
-                vehicle_reg: row.vehicle_reg || 'KWL',
-                pin_hash: `${salt}:${hash}`,
-                current_location: {
-                  lat: row.current_lat != null ? Number(row.current_lat) : 30.2985,
-                  lng: row.current_lng != null ? Number(row.current_lng) : 71.9325,
-                  area_name: 'Camp Chowk, Khanewal',
-                  updated_at: row.location_updated_at || undefined,
-                },
-                is_active: row.is_active !== undefined ? Boolean(row.is_active) : true,
-                assigned_orders_count: 0,
-                completed_deliveries: 0,
-              });
-            }
-          }
-          this.riders = hydratedRiders;
-        }
-      }
+      await this.refreshRidersFromSupabase();
 
       const ordRes = await fetch(`${url}/rest/v1/orders?select=*&order=created_at.desc&limit=200`, { headers });
       if (ordRes.ok) {
@@ -1009,13 +960,84 @@ class DatabaseStore {
     }
   }
 
+  public async refreshRidersFromSupabase(): Promise<void> {
+    try {
+      const { url, headers } = getSupabaseHeaders(true);
+      const rdrRes = await fetch(`${url}/rest/v1/riders?select=*`, { headers });
+      if (!rdrRes.ok) return;
+      const rdrRows = (await rdrRes.json()) as any[];
+      if (Array.isArray(rdrRows) && rdrRows.length > 0) {
+        const existingById = new Map(this.riders.map((r) => [r.id, r]));
+        const hydratedRiders: Rider[] = [];
+        for (const row of rdrRows) {
+          if (!row?.id) continue;
+          const prev = existingById.get(String(row.id));
+          if (prev) {
+            hydratedRiders.push({
+              ...prev,
+              name: row.name || prev.name,
+              phone: row.phone || prev.phone,
+              vehicle_type: row.vehicle_type || prev.vehicle_type,
+              vehicle_reg: row.vehicle_reg ?? prev.vehicle_reg,
+              is_active: row.is_active !== undefined ? Boolean(row.is_active) : prev.is_active,
+              current_location: {
+                ...prev.current_location,
+                lat: row.current_lat != null ? Number(row.current_lat) : prev.current_location?.lat ?? 30.2985,
+                lng: row.current_lng != null ? Number(row.current_lng) : prev.current_location?.lng ?? 71.9325,
+                area_name: prev.current_location?.area_name || 'Camp Chowk, Khanewal',
+                updated_at: row.location_updated_at || prev.current_location?.updated_at,
+              },
+            });
+          } else {
+            const { hash, salt } = hashSecret('1234');
+            hydratedRiders.push({
+              id: String(row.id),
+              name: String(row.name || 'Rider'),
+              phone: String(row.phone || ''),
+              vehicle_type: row.vehicle_type || 'Motorcycle (Insulated Box)',
+              vehicle_reg: row.vehicle_reg || 'KWL',
+              pin_hash: `${salt}:${hash}`,
+              current_location: {
+                lat: row.current_lat != null ? Number(row.current_lat) : 30.2985,
+                lng: row.current_lng != null ? Number(row.current_lng) : 71.9325,
+                area_name: 'Camp Chowk, Khanewal',
+                updated_at: row.location_updated_at || undefined,
+              },
+              is_active: row.is_active !== undefined ? Boolean(row.is_active) : true,
+              assigned_orders_count: 0,
+              completed_deliveries: 0,
+            });
+          }
+        }
+        this.riders = hydratedRiders;
+      }
+    } catch {}
+  }
+
   public async deleteRiderFromSupabase(id: string): Promise<boolean> {
     try {
       const { url, headers } = getSupabaseHeaders(true);
+      // 1. Clear foreign key reference on any past orders assigned to this rider first
+      await fetch(`${url}/rest/v1/orders?assigned_rider_id=eq.${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal',
+        },
+        body: JSON.stringify({ assigned_rider_id: null }),
+      }).catch(() => {});
+
+      // 2. Delete the rider row from Supabase
       const r = await fetch(`${url}/rest/v1/riders?id=eq.${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers,
       });
+
+      // 3. Ensure remaining riders are synced to Supabase so deleted seeded riders don't resurrect
+      if (this.riders.length > 0) {
+        await Promise.allSettled(this.riders.map((rem) => this.syncRiderToSupabase(rem)));
+      }
       return r.ok;
     } catch {
       return false;
@@ -2246,13 +2268,59 @@ class DatabaseStore {
     return safe;
   }
 
+  public async addRiderAsync(
+    data: { name: string; phone: string; vehicle_type: Rider['vehicle_type']; vehicle_reg: string; pin: string },
+    actor = 'Owner'
+  ): Promise<Omit<Rider, 'pin_hash'>> {
+    const safe = this.addRider(data, actor);
+    const full = this.riders.find((r) => r.id === safe.id);
+    if (full) {
+      await Promise.allSettled(this.riders.map((rem) => this.syncRiderToSupabase(rem)));
+    }
+    return safe;
+  }
+
+  public async updateRiderAsync(
+    id: string,
+    updates: { is_active?: boolean; name?: string; phone?: string; vehicle_type?: Rider['vehicle_type']; vehicle_reg?: string; pin?: string },
+    actor = 'Owner'
+  ): Promise<Omit<Rider, 'pin_hash'> | null> {
+    const safe = this.updateRider(id, updates, actor);
+    if (!safe) return null;
+    const full = this.riders.find((r) => r.id === id);
+    if (full) {
+      await this.syncRiderToSupabase(full);
+    }
+    return safe;
+  }
+
   public deleteRider(id: string, actor = 'Owner'): boolean {
     const idx = this.riders.findIndex((r) => r.id === id);
     if (idx === -1) return false;
     const [removed] = this.riders.splice(idx, 1);
+    for (const ord of this.orders) {
+      if (ord.assigned_rider_id === id) {
+        ord.assigned_rider_id = undefined;
+      }
+    }
     this.addAudit('owner', actor, 'DELETE_RIDER', id, `Removed rider ${removed.name} (${removed.phone})`);
     this.persist();
     this.trackSync(this.deleteRiderFromSupabase(id));
+    return true;
+  }
+
+  public async deleteRiderAsync(id: string, actor = 'Owner'): Promise<boolean> {
+    const idx = this.riders.findIndex((r) => r.id === id);
+    if (idx === -1) return false;
+    const [removed] = this.riders.splice(idx, 1);
+    for (const ord of this.orders) {
+      if (ord.assigned_rider_id === id) {
+        ord.assigned_rider_id = undefined;
+      }
+    }
+    this.addAudit('owner', actor, 'DELETE_RIDER', id, `Removed rider ${removed.name} (${removed.phone})`);
+    this.persist();
+    await this.deleteRiderFromSupabase(id);
     return true;
   }
 

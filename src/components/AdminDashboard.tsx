@@ -2844,6 +2844,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         type="button"
                                         onClick={async () => {
                                           await api.deleteRider(r.id);
+                                          setRiders((prev) => prev.filter((x) => x.id !== r.id));
                                           setRiderDeleteConfirmId(null);
                                           flashMsg(`${r.name} removed ✓`);
                                           loadAllAdminData();

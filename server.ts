@@ -1211,27 +1211,36 @@ app.post('/api/admin/receipts/:id/verify', requireOwner, (req: Request, res: Res
   res.json({ data: verified });
 });
 
-app.get('/api/admin/riders', requireOwner, (_req: Request, res: Response) => {
+app.get('/api/admin/riders', requireOwner, async (_req: Request, res: Response) => {
+  if (IS_SERVERLESS) {
+    await db.refreshRidersFromSupabase();
+  }
   res.json({ data: db.getPublicRiders() });
 });
 
-app.post('/api/admin/riders', requireOwner, (req: Request, res: Response) => {
+app.post('/api/admin/riders', requireOwner, async (req: Request, res: Response) => {
   const { name, phone, vehicle_type, vehicle_reg, pin } = req.body || {};
   if (!name || !phone || !pin) {
     return res.status(400).json({ error: 'Rider name, phone, and PIN are required.' });
   }
-  const rider = db.addRider({ name, phone, vehicle_type, vehicle_reg, pin }, 'Hamid Ali');
+  const rider = await db.addRiderAsync({ name, phone, vehicle_type, vehicle_reg, pin }, 'Hamid Ali');
   res.status(201).json({ data: rider });
 });
 
-app.patch('/api/admin/riders/:id', requireOwner, (req: Request, res: Response) => {
-  const updated = db.updateRider(req.params.id, req.body || {}, 'Hamid Ali');
+app.patch('/api/admin/riders/:id', requireOwner, async (req: Request, res: Response) => {
+  if (IS_SERVERLESS) {
+    await db.refreshRidersFromSupabase();
+  }
+  const updated = await db.updateRiderAsync(req.params.id, req.body || {}, 'Hamid Ali');
   if (!updated) return res.status(404).json({ error: 'Rider not found.' });
   res.json({ data: updated });
 });
 
-app.delete('/api/admin/riders/:id', requireOwner, (req: Request, res: Response) => {
-  const removed = db.deleteRider(req.params.id, 'Hamid Ali');
+app.delete('/api/admin/riders/:id', requireOwner, async (req: Request, res: Response) => {
+  if (IS_SERVERLESS) {
+    await db.refreshRidersFromSupabase();
+  }
+  const removed = await db.deleteRiderAsync(req.params.id, 'Hamid Ali');
   if (!removed) return res.status(404).json({ error: 'Rider not found.' });
   res.json({ ok: true, id: req.params.id });
 });
