@@ -175,6 +175,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     lng: '71.9321',
   });
   const [riderPinEdit, setRiderPinEdit] = useState<{ id: string; pin: string } | null>(null);
+  const [riderEdit, setRiderEdit] = useState<{ id: string; name: string; phone: string; vehicle_reg: string } | null>(null);
+  const [riderDeleteConfirmId, setRiderDeleteConfirmId] = useState<string | null>(null);
   const [liveFleet, setLiveFleet] = useState<{
     riders: Rider[];
     activeOrders: Partial<Order>[];
@@ -313,6 +315,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setOrders(ords);
       setReceipts(rcpts);
       setRiders(rdrs);
+      if (rdrs.length > 0 && !rdrs.some((r) => r.id === selectedRiderId)) {
+        setSelectedRiderId(rdrs[0].id);
+      }
       setReportData(rep);
       setExpenses(exps);
       setCoupons(cpns);
@@ -2694,75 +2699,183 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       + Add Rider
                     </button>
                   </form>
-                  {/* Fleet List: Activate/Deactivate & PIN Reset */}
+                  {/* Fleet List: Edit, Activate/Deactivate, PIN Reset & Delete */}
                   <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-2.5 text-xs">
                     <h3 className="font-extrabold text-sm text-slate-900">
                       {lang === 'ur' ? `رجسٹرڈ رائڈرز (${riders.length})` : `Delivery Fleet Management (${riders.length})`}
                     </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                      {riders.map((r) => (
-                        <div
-                          key={r.id}
-                          className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <div>
-                            <p className="font-extrabold text-slate-900">
-                              {r.name} <span className="font-mono-num text-slate-500">({r.id})</span>
-                            </p>
-                            <p className="text-[11px] text-slate-600 font-mono-num">
-                              {r.phone} • {r.vehicle_reg}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            {riderPinEdit?.id === r.id ? (
-                              <div className="flex items-center gap-1">
+                    {riders.length === 0 ? (
+                      <p className="text-slate-500 text-xs py-3">
+                        {lang === 'ur'
+                          ? 'ابھی کوئی رائڈر موجود نہیں۔ اوپر فارم سے نیا رائڈر شامل کریں۔'
+                          : 'No riders added yet. Use the form above to add a rider.'}
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {riders.map((r) => (
+                          <div
+                            key={r.id}
+                            className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2"
+                          >
+                            {riderEdit?.id === r.id ? (
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                                 <input
                                   type="text"
-                                  value={riderPinEdit.pin}
-                                  onChange={(e) => setRiderPinEdit({ id: r.id, pin: e.target.value })}
-                                  placeholder="New PIN"
-                                  className="w-20 px-2 py-1 rounded border border-slate-300 font-mono-num text-[11px]"
+                                  value={riderEdit.name}
+                                  onChange={(e) => setRiderEdit({ ...riderEdit, name: e.target.value })}
+                                  placeholder="Rider Name"
+                                  className="px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
                                 />
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    if (riderPinEdit.pin.trim().length < 4) return;
-                                    await api.updateRider(r.id, { pin: riderPinEdit.pin.trim() });
-                                    setRiderPinEdit(null);
-                                    flashMsg(`PIN updated for ${r.name} ✓`);
-                                    loadAllAdminData();
-                                  }}
-                                  className="px-2 py-1 rounded bg-emerald-800 text-white font-bold text-[11px] cursor-pointer"
-                                >
-                                  Save
-                                </button>
+                                <input
+                                  type="tel"
+                                  value={riderEdit.phone}
+                                  onChange={(e) => setRiderEdit({ ...riderEdit, phone: e.target.value })}
+                                  placeholder="Phone"
+                                  className="px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono-num"
+                                />
+                                <input
+                                  type="text"
+                                  value={riderEdit.vehicle_reg}
+                                  onChange={(e) => setRiderEdit({ ...riderEdit, vehicle_reg: e.target.value })}
+                                  placeholder="Bike Plate"
+                                  className="px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                                />
+                                <div className="sm:col-span-3 flex gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      if (!riderEdit.name.trim() || !riderEdit.phone.trim()) return;
+                                      await api.updateRider(r.id, {
+                                        name: riderEdit.name.trim(),
+                                        phone: riderEdit.phone.trim(),
+                                        vehicle_reg: riderEdit.vehicle_reg.trim(),
+                                      });
+                                      setRiderEdit(null);
+                                      flashMsg(`Rider ${riderEdit.name} updated ✓`);
+                                      loadAllAdminData();
+                                    }}
+                                    className="px-3 py-1 rounded-lg bg-emerald-800 text-white font-bold text-[11px] cursor-pointer"
+                                  >
+                                    {lang === 'ur' ? 'محفوظ کریں' : 'Save'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setRiderEdit(null)}
+                                    className="px-3 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold text-[11px] cursor-pointer"
+                                  >
+                                    {lang === 'ur' ? 'منسوخ' : 'Cancel'}
+                                  </button>
+                                </div>
                               </div>
                             ) : (
-                              <button
-                                type="button"
-                                onClick={() => setRiderPinEdit({ id: r.id, pin: '' })}
-                                className="px-2.5 py-1 rounded bg-white border border-slate-300 text-slate-700 font-bold text-[11px] cursor-pointer"
-                              >
-                                Reset PIN
-                              </button>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <p className="font-extrabold text-slate-900">
+                                    {r.name} <span className="font-mono-num text-slate-500">({r.id})</span>
+                                  </p>
+                                  <p className="text-[11px] text-slate-600 font-mono-num">
+                                    {r.phone} • {r.vehicle_reg}
+                                  </p>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRiderEdit({
+                                        id: r.id,
+                                        name: r.name,
+                                        phone: r.phone,
+                                        vehicle_reg: r.vehicle_reg || '',
+                                      });
+                                      setRiderDeleteConfirmId(null);
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-white border border-slate-300 text-slate-700 font-bold text-[11px] cursor-pointer"
+                                  >
+                                    {lang === 'ur' ? 'ترمیم' : 'Edit'}
+                                  </button>
+                                  {riderPinEdit?.id === r.id ? (
+                                    <div className="flex items-center gap-1">
+                                      <input
+                                        type="text"
+                                        value={riderPinEdit.pin}
+                                        onChange={(e) => setRiderPinEdit({ id: r.id, pin: e.target.value })}
+                                        placeholder="New PIN"
+                                        className="w-20 px-2 py-1 rounded border border-slate-300 font-mono-num text-[11px]"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          if (riderPinEdit.pin.trim().length < 4) return;
+                                          await api.updateRider(r.id, { pin: riderPinEdit.pin.trim() });
+                                          setRiderPinEdit(null);
+                                          flashMsg(`PIN updated for ${r.name} ✓`);
+                                          loadAllAdminData();
+                                        }}
+                                        className="px-2 py-1 rounded bg-emerald-800 text-white font-bold text-[11px] cursor-pointer"
+                                      >
+                                        Save
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setRiderPinEdit({ id: r.id, pin: '' })}
+                                      className="px-2.5 py-1 rounded bg-white border border-slate-300 text-slate-700 font-bold text-[11px] cursor-pointer"
+                                    >
+                                      Reset PIN
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await api.updateRider(r.id, { is_active: !r.is_active });
+                                      flashMsg(`${r.name} ${!r.is_active ? 'activated' : 'deactivated'} ✓`);
+                                      loadAllAdminData();
+                                    }}
+                                    className={`px-2.5 py-1 rounded font-bold text-[11px] cursor-pointer ${
+                                      r.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                                    }`}
+                                  >
+                                    {r.is_active ? 'Active' : 'Inactive'}
+                                  </button>
+                                  {riderDeleteConfirmId === r.id ? (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          await api.deleteRider(r.id);
+                                          setRiderDeleteConfirmId(null);
+                                          flashMsg(`${r.name} removed ✓`);
+                                          loadAllAdminData();
+                                        }}
+                                        className="px-2.5 py-1 rounded bg-rose-700 text-white font-bold text-[11px] cursor-pointer"
+                                      >
+                                        {lang === 'ur' ? 'پکا ختم کریں' : 'Confirm'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setRiderDeleteConfirmId(null)}
+                                        className="px-2 py-1 rounded bg-white border border-slate-300 text-slate-700 font-bold text-[11px] cursor-pointer"
+                                      >
+                                        {lang === 'ur' ? 'نہیں' : 'No'}
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setRiderDeleteConfirmId(r.id)}
+                                      className="px-2.5 py-1 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-[11px] cursor-pointer"
+                                    >
+                                      {lang === 'ur' ? 'ختم کریں' : 'Delete'}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
                             )}
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await api.updateRider(r.id, { is_active: !r.is_active });
-                                flashMsg(`${r.name} ${!r.is_active ? 'activated' : 'deactivated'} ✓`);
-                                loadAllAdminData();
-                              }}
-                              className={`px-2.5 py-1 rounded font-bold text-[11px] cursor-pointer ${
-                                r.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                              }`}
-                            >
-                              {r.is_active ? 'Active' : 'Inactive'}
-                            </button>
                           </div>
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

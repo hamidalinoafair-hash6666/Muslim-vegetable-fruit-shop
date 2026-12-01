@@ -45,7 +45,10 @@ import {
 } from './src/utils/calculations.js';
 import { KHANEWAL_LOCATIONS, SUPABASE_PROJECT_CONFIG, normalizeSupabaseUrl } from './src/data/initialData.js';
 
-const __dirname = typeof import.meta !== "undefined" && import.meta.url ? path.dirname(fileURLToPath(import.meta.url)) : process.cwd();
+const __dirname =
+  typeof import.meta !== 'undefined' && import.meta.url
+    ? path.dirname(fileURLToPath(import.meta.url))
+    : process.cwd();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -1222,16 +1225,15 @@ app.post('/api/admin/riders', requireOwner, (req: Request, res: Response) => {
 });
 
 app.patch('/api/admin/riders/:id', requireOwner, (req: Request, res: Response) => {
-  const rider = db.riders.find((r) => r.id === req.params.id);
-  if (!rider) return res.status(404).json({ error: 'Rider not found.' });
-  if (typeof req.body.is_active === 'boolean') rider.is_active = req.body.is_active;
-  if (req.body.pin) {
-    const { hash, salt } = hashSecret(String(req.body.pin));
-    rider.pin_hash = `${salt}:${hash}`;
-  }
-  if (req.body.name) rider.name = req.body.name;
-  if (req.body.phone) rider.phone = req.body.phone;
-  res.json({ data: db.getPublicRiders().find((r) => r.id === rider.id) });
+  const updated = db.updateRider(req.params.id, req.body || {}, 'Hamid Ali');
+  if (!updated) return res.status(404).json({ error: 'Rider not found.' });
+  res.json({ data: updated });
+});
+
+app.delete('/api/admin/riders/:id', requireOwner, (req: Request, res: Response) => {
+  const removed = db.deleteRider(req.params.id, 'Hamid Ali');
+  if (!removed) return res.status(404).json({ error: 'Rider not found.' });
+  res.json({ ok: true, id: req.params.id });
 });
 
 app.post('/api/dispatch/optimize-route', requireOwner, (req: Request, res: Response) => {

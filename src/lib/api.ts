@@ -84,6 +84,11 @@ async function parseJsonOrThrow(res: Response) {
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     const raw = await res.text().catch(() => '');
+    if (raw.includes('app.netlify.com/edge-access') || (res.status === 401 && raw.includes('Login Redirect'))) {
+      throw new Error(
+        'Netlify Private Site Access is blocking API calls. In Netlify -> Project configuration -> Access & security (or Site visibility), switch the site to Public so customers and API routes work. | نیٹ لیفائی پرائیویٹ موڈ API کو روک رہا ہے — Netlify میں سائٹ کو Public کریں۔'
+      );
+    }
     if (raw.includes('Protected by Vercel Authentication') || raw.includes('_vercel_sso')) {
       throw new Error(
         'Vercel Preview Protection is blocking API calls. Open your Production URL or disable Vercel Authentication in Project Settings. | Vercel پریویو پروٹیکشن API کو روک رہی ہے۔'
@@ -91,7 +96,7 @@ async function parseJsonOrThrow(res: Response) {
     }
     if (res.status >= 500) {
       throw new Error(
-        `Backend server error (${res.status}). Check Vercel Function Logs or Environment Variables. | سرور میں خرابی (${res.status})۔`
+        `Backend server error (${res.status}). Check Netlify/Vercel Function Logs or Environment Variables. | سرور میں خرابی (${res.status})۔`
       );
     }
     if (raw.trim().startsWith('<!') || raw.trim().startsWith('<html') || res.status === 404) {
@@ -897,7 +902,7 @@ export const api = {
 
   async updateRider(
     id: string,
-    updates: { is_active?: boolean; name?: string; phone?: string; pin?: string }
+    updates: { is_active?: boolean; name?: string; phone?: string; vehicle_type?: Rider['vehicle_type']; vehicle_reg?: string; pin?: string }
   ): Promise<Rider> {
     const res = await fetch(`/api/admin/riders/${encodeURIComponent(id)}`, {
       method: 'PATCH',
@@ -906,6 +911,14 @@ export const api = {
     });
     const json = await parseJsonOrThrow(res);
     return json.data;
+  },
+
+  async deleteRider(id: string): Promise<void> {
+    const res = await fetch(`/api/admin/riders/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: authHeaders(tokenStore.getOwnerToken()),
+    });
+    await parseJsonOrThrow(res);
   },
 
   async optimizeRoute(orderIds?: string[], riderId?: string): Promise<OptimizedRoute> {

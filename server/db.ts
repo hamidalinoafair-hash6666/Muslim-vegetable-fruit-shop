@@ -175,7 +175,7 @@ class DatabaseStore {
         this.receipts = Array.isArray(raw.receipts) ? raw.receipts : [];
         this.reviews = Array.isArray(raw.reviews) ? raw.reviews : JSON.parse(JSON.stringify(INITIAL_REVIEWS));
         this.loyaltyAccounts = raw.loyaltyAccounts || {};
-        this.riders = Array.isArray(raw.riders) && raw.riders.length > 0 ? raw.riders : this.seedRiders();
+        this.riders = Array.isArray(raw.riders) ? raw.riders : this.seedRiders();
         this.campaigns = Array.isArray(raw.campaigns) ? raw.campaigns : JSON.parse(JSON.stringify(INITIAL_MARKETING_CAMPAIGNS));
         this.settings = { ...DEFAULT_SHOP_SETTINGS, ...(raw.settings || {}) };
         this.expenses = Array.isArray(raw.expenses) ? raw.expenses : [];
@@ -640,24 +640,35 @@ class DatabaseStore {
         }
       }
 
-      // Hydrate riders added in Admin Panel if missing locally after a cold start
+      // Hydrate riders from Supabase so added/edited/deleted riders stay synced across cold starts
       const rdrRes = await fetch(`${url}/rest/v1/riders?select=*`, { headers });
       if (rdrRes.ok) {
         const rdrRows = (await rdrRes.json()) as any[];
         if (Array.isArray(rdrRows) && rdrRows.length > 0) {
           const existingById = new Map(this.riders.map((r) => [r.id, r]));
+          const hydratedRiders: Rider[] = [];
           for (const row of rdrRows) {
             if (!row?.id) continue;
             const prev = existingById.get(String(row.id));
             if (prev) {
-              prev.name = row.name || prev.name;
-              prev.phone = row.phone || prev.phone;
-              prev.vehicle_type = row.vehicle_type || prev.vehicle_type;
-              prev.vehicle_reg = row.vehicle_reg ?? prev.vehicle_reg;
-              if (row.is_active !== undefined) prev.is_active = Boolean(row.is_active);
+              hydratedRiders.push({
+                ...prev,
+                name: row.name || prev.name,
+                phone: row.phone || prev.phone,
+                vehicle_type: row.vehicle_type || prev.vehicle_type,
+                vehicle_reg: row.vehicle_reg ?? prev.vehicle_reg,
+                is_active: row.is_active !== undefined ? Boolean(row.is_active) : prev.is_active,
+                current_location: {
+                  ...prev.current_location,
+                  lat: row.current_lat != null ? Number(row.current_lat) : prev.current_location?.lat ?? 30.2985,
+                  lng: row.current_lng != null ? Number(row.current_lng) : prev.current_location?.lng ?? 71.9325,
+                  area_name: prev.current_location?.area_name || 'Camp Chowk, Khanewal',
+                  updated_at: row.location_updated_at || prev.current_location?.updated_at,
+                },
+              });
             } else {
               const { hash, salt } = hashSecret('1234');
-              this.riders.push({
+              hydratedRiders.push({
                 id: String(row.id),
                 name: String(row.name || 'Rider'),
                 phone: String(row.phone || ''),
@@ -676,6 +687,7 @@ class DatabaseStore {
               });
             }
           }
+          this.riders = hydratedRiders;
         }
       }
 
@@ -990,6 +1002,19 @@ class DatabaseStore {
           current_lng: rdr.current_location?.lng ?? null,
           location_updated_at: rdr.current_location?.updated_at ?? null,
         }),
+      });
+      return r.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  public async deleteRiderFromSupabase(id: string): Promise<boolean> {
+    try {
+      const { url, headers } = getSupabaseHeaders(true);
+      const r = await fetch(`${url}/rest/v1/riders?id=eq.${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers,
       });
       return r.ok;
     } catch {
@@ -2168,8 +2193,11 @@ class DatabaseStore {
   }
 
   public addRider(data: { name: string; phone: string; vehicle_type: Rider['vehicle_type']; vehicle_reg: string; pin: string }, actor = 'Owner'): Omit<Rider, 'pin_hash'> {
-    const nextNum = this.riders.length + 1;
-    const id = `RIDER-${String(nextNum).padStart(2, '0')}`;
+    const maxNum = this.riders.reduce((max, r) => {
+      const m = /^RIDER-(\d+)$/i.exec(r.id);
+      return m ? Math.max(max, Number(m[1])) : max;
+    }, 0);
+    const id = `RIDER-${String(maxNum + 1).padStart(2, '0')}`;
     const { hash, salt } = hashSecret(data.pin || '1234');
     const newRider: Rider = {
       id,
@@ -2193,6 +2221,39 @@ class DatabaseStore {
     this.trackSync(this.syncRiderToSupabase(newRider));
     const { pin_hash: _omit, ...safe } = newRider;
     return safe;
+  }
+
+  public updateRider(
+    id: string,
+    updates: { is_active?: boolean; name?: string; phone?: string; vehicle_type?: Rider['vehicle_type']; vehicle_reg?: string; pin?: string },
+    actor = 'Owner'
+  ): Omit<Rider, 'pin_hash'> | null {
+    const rider = this.riders.find((r) => r.id === id);
+    if (!rider) return null;
+    if (typeof updates.is_active === 'boolean') rider.is_active = updates.is_active;
+    if (updates.pin) {
+      const { hash, salt } = hashSecret(String(updates.pin));
+      rider.pin_hash = `${salt}:${hash}`;
+    }
+    if (updates.name && updates.name.trim()) rider.name = updates.name.trim();
+    if (updates.phone && updates.phone.trim()) rider.phone = updates.phone.trim();
+    if (updates.vehicle_type) rider.vehicle_type = updates.vehicle_type;
+    if (updates.vehicle_reg !== undefined) rider.vehicle_reg = updates.vehicle_reg.trim() || rider.vehicle_reg;
+    this.addAudit('owner', actor, 'UPDATE_RIDER', id, `Updated rider ${rider.name}`);
+    this.persist();
+    this.trackSync(this.syncRiderToSupabase(rider));
+    const { pin_hash: _omit, ...safe } = rider;
+    return safe;
+  }
+
+  public deleteRider(id: string, actor = 'Owner'): boolean {
+    const idx = this.riders.findIndex((r) => r.id === id);
+    if (idx === -1) return false;
+    const [removed] = this.riders.splice(idx, 1);
+    this.addAudit('owner', actor, 'DELETE_RIDER', id, `Removed rider ${removed.name} (${removed.phone})`);
+    this.persist();
+    this.trackSync(this.deleteRiderFromSupabase(id));
+    return true;
   }
 
   // --- Expenses, Coupons, Complaints, Settings, Reports ---

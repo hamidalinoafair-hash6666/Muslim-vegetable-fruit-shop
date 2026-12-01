@@ -46,11 +46,16 @@ Shop WhatsApp: +923007466664`;
 }
 
 export function formatAdminOrderNotification(order: any): string {
+  const itemsText = (order.items || [])
+    .map((item: any) => `• ${item.urdu_name || item.product_name} — ${item.weight_grams || item.quantity * 1000}g (Rs.${item.subtotal})`)
+    .join('\n');
+
   return `📢 *NEW ORDER #${order.id} - KHANEWAL*
 Customer: ${order.customer_name} (${order.customer_phone})
 Area: ${order.delivery_area} (${order.delivery_distance_km} km)
-Total: Rs. ${order.total_amount} (Delivery: Rs. ${order.delivery_fee})
-Payment: ${order.payment_method} (${order.payment_status})
+Address: ${order.delivery_address || 'Khanewal'}
+${itemsText ? `\nItems:\n${itemsText}\n` : ''}Total: Rs. ${order.total_amount} (Delivery: Rs. ${order.delivery_fee})
+Payment: ${order.payment_method} (${order.payment_status})${order.notes ? `\nNote: ${order.notes}` : ''}
 Time: ${new Date().toLocaleTimeString('en-PK')}`;
 }
 
@@ -67,10 +72,14 @@ export async function dispatchNotification(
 
   const cloudToken = process.env.WHATSAPP_CLOUD_TOKEN;
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const callMeBotKey = (process.env.CALLMEBOT_API_KEY || '').trim();
+  const callMeBotPhone = (process.env.CALLMEBOT_PHONE || recipient_phone || '').trim();
+  const telegramToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const telegramChatId = (process.env.TELEGRAM_CHAT_ID || '').trim();
 
   let status: NotificationLog['status'] = 'prepared_link_only';
   let channel: NotificationLog['channel'] = 'click_to_chat_prepared';
-  let note = 'Official WhatsApp Cloud API not configured in env; use WhatsApp click-to-chat button in UI.';
+  let note = 'Automatic WhatsApp API not configured in env; order saved to Admin Panel & WhatsApp click-to-chat link prepared.';
 
   if (cloudToken && phoneId) {
     try {
@@ -87,6 +96,7 @@ export async function dispatchNotification(
           type: 'text',
           text: { body: content },
         }),
+        signal: AbortSignal.timeout(5000),
       });
       if (res.ok) {
         status = 'sent_via_api';
@@ -98,6 +108,38 @@ export async function dispatchNotification(
     } catch (err: any) {
       note = `WhatsApp Cloud API network error: ${err?.message || 'unknown'}`;
     }
+  } else if (recipient === 'admin' && callMeBotKey && callMeBotPhone) {
+    try {
+      const cleanPhone = callMeBotPhone.replace(/\D/g, '').replace(/^0/, '92');
+      const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(cleanPhone)}&text=${encodeURIComponent(content)}&apikey=${encodeURIComponent(callMeBotKey)}`;
+      const res = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        status = 'sent_via_api';
+        channel = 'whatsapp_cloud';
+        note = 'Sent automatically to owner WhatsApp via CallMeBot.';
+      } else {
+        note = `CallMeBot WhatsApp returned HTTP ${res.status}`;
+      }
+    } catch (err: any) {
+      note = `CallMeBot WhatsApp network error: ${err?.message || 'unknown'}`;
+    }
+  }
+
+  // Optional parallel Telegram bot alert for owner (never fails order creation)
+  if (recipient === 'admin' && telegramToken && telegramChatId) {
+    try {
+      const tgRes = await fetch(`https://api.telegram.org/bot${telegramToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: telegramChatId, text: content }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (tgRes.ok && status !== 'sent_via_api') {
+        status = 'sent_via_api';
+        channel = 'sms_webhook';
+        note = 'Sent automatically via Telegram Bot.';
+      }
+    } catch {}
   }
 
   const log: NotificationLog = {
