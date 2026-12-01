@@ -45,8 +45,7 @@ import {
 } from './src/utils/calculations.js';
 import { KHANEWAL_LOCATIONS, SUPABASE_PROJECT_CONFIG, normalizeSupabaseUrl } from './src/data/initialData.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __dirname = typeof import.meta !== "undefined" && import.meta.url ? path.dirname(fileURLToPath(import.meta.url)) : process.cwd();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
