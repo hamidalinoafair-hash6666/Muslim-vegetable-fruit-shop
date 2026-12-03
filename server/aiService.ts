@@ -6,13 +6,17 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
  * Never allows AI to auto-approve payments, transfer money, or alter financial records.
  */
 
+const IS_SERVERLESS = Boolean(
+  process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME
+);
+
 function getClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
-      timeout: 25000,
+      timeout: IS_SERVERLESS ? 8500 : 18000,
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -20,7 +24,7 @@ function getClient(): GoogleGenAI | null {
   });
 }
 
-function withTimeout<T>(promise: Promise<T>, ms = 25000): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, ms = 18000): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('AI_TIMEOUT')), ms);
     promise
@@ -56,15 +60,20 @@ function extractJsonObject(raw?: string): any {
 async function generateWithFallback(
   callModel: (model: string, withThinking: boolean) => Promise<any>
 ): Promise<any> {
-  const attempts: Array<{ model: string; withThinking: boolean }> = [
-    { model: 'gemini-4-hydrogen', withThinking: true },
-    { model: 'gemini-3.1-flash-lite', withThinking: false },
+  const attempts: Array<{ model: string; withThinking: boolean; delayBeforeMs: number }> = [
+    { model: 'gemini-4-hydrogen', withThinking: true, delayBeforeMs: 0 },
+    { model: 'gemini-3.1-flash-lite', withThinking: false, delayBeforeMs: 400 },
+    { model: 'gemini-4-hydrogen', withThinking: false, delayBeforeMs: 700 },
   ];
+  const perAttemptMs = IS_SERVERLESS ? 7500 : 15000;
   let lastErr: any;
   for (let i = 0; i < attempts.length; i++) {
-    const { model, withThinking } = attempts[i];
+    const { model, withThinking, delayBeforeMs } = attempts[i];
+    if (delayBeforeMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayBeforeMs));
+    }
     try {
-      return await withTimeout(callModel(model, withThinking), 20000);
+      return await withTimeout(callModel(model, withThinking), perAttemptMs);
     } catch (err: any) {
       lastErr = err;
       const status = err?.status || err?.code;

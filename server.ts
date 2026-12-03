@@ -72,7 +72,12 @@ const IS_SERVERLESS = Boolean(
 // and flush background Supabase writes before the serverless invocation completes.
 if (IS_SERVERLESS) {
   app.use('/api', async (req, res, next) => {
-    if (req.path !== '/health') {
+    if (req.path === '/health') {
+      await Promise.race([
+        db.readyPromise.catch(() => {}),
+        new Promise<void>((resolve) => setTimeout(resolve, 3500)),
+      ]);
+    } else {
       await db.readyPromise.catch(() => {});
     }
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {

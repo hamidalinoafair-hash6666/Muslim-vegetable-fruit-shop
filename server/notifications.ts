@@ -45,18 +45,92 @@ ${order.notes ? `\nNote: ${order.notes}` : ''}
 Shop WhatsApp: +923007466664`;
 }
 
+function formatWeightLabel(item: any): string {
+  const grams = Number(item.weight_grams || 0);
+  if (grams > 0) {
+    if (grams >= 1000) {
+      const kg = Number((grams / 1000).toFixed(2));
+      return `${kg} Kg (${grams}g)`;
+    }
+    return `${grams}g`;
+  }
+  const qty = Number(item.quantity || 1);
+  return `${qty} ${item.unit || 'Kg'}`;
+}
+
 export function formatAdminOrderNotification(order: any): string {
   const itemsText = (order.items || [])
-    .map((item: any) => `• ${item.urdu_name || item.product_name} — ${item.weight_grams || item.quantity * 1000}g (Rs.${item.subtotal})`)
+    .map((item: any, idx: number) => {
+      const title = item.urdu_name
+        ? `${item.urdu_name}${item.product_name ? ` (${item.product_name})` : ''}`
+        : item.product_name;
+      const weight = formatWeightLabel(item);
+      const rate = item.unit_price ? ` @ Rs.${item.unit_price}/${item.unit || 'Kg'}` : '';
+      return `${idx + 1}. ${title}\n   ${weight}${rate} = *Rs. ${item.subtotal}*`;
+    })
     .join('\n');
 
-  return `📢 *NEW ORDER #${order.id} - KHANEWAL*
-Customer: ${order.customer_name} (${order.customer_phone})
-Area: ${order.delivery_area} (${order.delivery_distance_km} km)
-Address: ${order.delivery_address || 'Khanewal'}
-${itemsText ? `\nItems:\n${itemsText}\n` : ''}Total: Rs. ${order.total_amount} (Delivery: Rs. ${order.delivery_fee})
-Payment: ${order.payment_method} (${order.payment_status})${order.notes ? `\nNote: ${order.notes}` : ''}
-Time: ${new Date().toLocaleTimeString('en-PK')}`;
+  const coords = order.coordinates;
+  const mapsLink =
+    coords && Number.isFinite(Number(coords.lat)) && Number.isFinite(Number(coords.lng))
+      ? `https://maps.google.com/?q=${Number(coords.lat).toFixed(5)},${Number(coords.lng).toFixed(5)}`
+      : '';
+
+  const pkTime = new Date(order.created_at || Date.now()).toLocaleString('en-PK', {
+    timeZone: 'Asia/Karachi',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+
+  const lines: string[] = [
+    `📢 *NEW ORDER #${order.id} — MUSLIM VEGETABLE & FRUIT SHOP*`,
+    `🕒 *Time:* ${pkTime} (PKT)`,
+    ``,
+    `👤 *Customer:* ${order.customer_name}`,
+    `📞 *Phone:* ${order.customer_phone}`,
+  ];
+  if (order.customer_email) lines.push(`✉️ *Email:* ${order.customer_email}`);
+
+  lines.push(
+    ``,
+    `📍 *Area:* ${order.delivery_area || 'Khanewal'}${order.delivery_distance_km ? ` (${order.delivery_distance_km} km)` : ''}`,
+    `🏠 *Address:* ${order.delivery_address || 'Khanewal'}`
+  );
+  if (order.delivery_slot) lines.push(`⏰ *Delivery Slot:* ${order.delivery_slot}`);
+  if (mapsLink) lines.push(`🗺️ *Google Maps:* ${mapsLink}`);
+
+  if (itemsText) {
+    lines.push(``, `🛒 *Order Items (${(order.items || []).length}):*`, itemsText);
+  }
+
+  lines.push(
+    ``,
+    `💰 *Bill Summary:*`,
+    `• Items Subtotal: Rs. ${order.subtotal ?? order.total_amount}`,
+    `• Delivery Fee: Rs. ${order.delivery_fee ?? 0}`
+  );
+  if (Number(order.discount || 0) > 0) {
+    lines.push(
+      `• Coupon Discount${order.coupon_code ? ` (${order.coupon_code})` : ''}: - Rs. ${order.discount}`
+    );
+  }
+  const loyaltyDiscount = Number(order.loyalty_discount_rs ?? order.loyalty_points_used ?? 0);
+  if (loyaltyDiscount > 0) {
+    lines.push(`• Loyalty Points Used: - Rs. ${loyaltyDiscount}`);
+  }
+  lines.push(
+    `*✅ Grand Total: Rs. ${order.total_amount}*`,
+    ``,
+    `💳 *Payment:* ${order.payment_method} (${order.payment_status})`
+  );
+  if (order.payment_reference) lines.push(`🔖 *TID / Ref:* ${order.payment_reference}`);
+  if (order.notes) lines.push(`📝 *Customer Note:* ${order.notes}`);
+
+  return lines.join('\n');
 }
 
 export async function dispatchNotification(
@@ -70,8 +144,8 @@ export async function dispatchNotification(
       ? formatRiderWhatsAppMessage(order, stopNumber)
       : formatAdminOrderNotification(order);
 
-  const cloudToken = process.env.WHATSAPP_CLOUD_TOKEN;
-  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const cloudToken = (process.env.WHATSAPP_CLOUD_TOKEN || '').trim();
+  const phoneId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
   const callMeBotKey = (process.env.CALLMEBOT_API_KEY || '').trim();
   const callMeBotPhone = (process.env.CALLMEBOT_PHONE || recipient_phone || '').trim();
   const telegramToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
@@ -103,7 +177,9 @@ export async function dispatchNotification(
         channel = 'whatsapp_cloud';
         note = 'Sent via official Meta WhatsApp Business Cloud API.';
       } else {
-        note = `WhatsApp Cloud API returned HTTP ${res.status}`;
+        const errBody = (await res.json().catch(() => null)) as any;
+        const errDetail = errBody?.error?.message ? ` (${errBody.error.message})` : '';
+        note = `WhatsApp Cloud API returned HTTP ${res.status}${errDetail}`;
       }
     } catch (err: any) {
       note = `WhatsApp Cloud API network error: ${err?.message || 'unknown'}`;
