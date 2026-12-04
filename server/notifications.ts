@@ -86,6 +86,13 @@ export function formatAdminOrderNotification(order: any): string {
     hour12: true,
   });
 
+  const hasArea = Boolean(order.delivery_area && String(order.delivery_area).trim());
+  const hasAddress = Boolean(order.delivery_address && String(order.delivery_address).trim());
+  const hasCoords = Boolean(mapsLink);
+  const hasDistance = Number(order.delivery_distance_km || 0) > 0;
+  const deliveryFeeVal = Number(order.delivery_fee || 0);
+  const missingLocationForFee = deliveryFeeVal === 0 && !hasDistance && !hasCoords;
+
   const lines: string[] = [
     `📢 *NEW ORDER #${order.id} — MUSLIM VEGETABLE & FRUIT SHOP*`,
     `🕒 *Time:* ${pkTime} (PKT)`,
@@ -97,8 +104,10 @@ export function formatAdminOrderNotification(order: any): string {
 
   lines.push(
     ``,
-    `📍 *Area:* ${order.delivery_area || 'Khanewal'}${order.delivery_distance_km ? ` (${order.delivery_distance_km} km)` : ''}`,
-    `🏠 *Address:* ${order.delivery_address || 'Khanewal'}`
+    hasArea || hasCoords
+      ? `📍 *Area:* ${order.delivery_area || 'Khanewal GPS'}${hasDistance ? ` (${order.delivery_distance_km} km)` : ''}`
+      : `📍 *Location:* ⚠️ کسٹمر نے لوکیشن / علاقہ منتخب نہیں کیا (Not Provided)`,
+    `🏠 *Address:* ${hasAddress ? order.delivery_address : '⚠️ مکمل پتہ درج نہیں کیا گیا (Not Provided)'}`
   );
   if (order.delivery_slot) lines.push(`⏰ *Delivery Slot:* ${order.delivery_slot}`);
   if (mapsLink) lines.push(`🗺️ *Google Maps:* ${mapsLink}`);
@@ -111,7 +120,9 @@ export function formatAdminOrderNotification(order: any): string {
     ``,
     `💰 *Bill Summary:*`,
     `• Items Subtotal: Rs. ${order.subtotal ?? order.total_amount}`,
-    `• Delivery Fee: Rs. ${order.delivery_fee ?? 0}`
+    missingLocationForFee
+      ? `• Delivery Fee: *Rs. 0 (شامل نہیں — کسٹمر نے لوکیشن نہیں دی)*`
+      : `• Delivery Fee: Rs. ${deliveryFeeVal}`
   );
   if (Number(order.discount || 0) > 0) {
     lines.push(
@@ -127,6 +138,11 @@ export function formatAdminOrderNotification(order: any): string {
     ``,
     `💳 *Payment:* ${order.payment_method} (${order.payment_status})`
   );
+  if (missingLocationForFee) {
+    lines.push(
+      `⚠️ *Delivery Charges Notice:* کسٹمر نے علاقہ یا GPS لوکیشن شامل نہیں کی، اس لیے بل میں ڈیلیوری فیس شامل نہیں ہوئی۔ براہِ کرم فون/واٹس ایپ پر لوکیشن کنفرم کر کے فاصلے کے مطابق چارجز (3km تک Rs.100، آگے +Rs.30/km) طے کر لیں۔`
+    );
+  }
   if (order.payment_reference) lines.push(`🔖 *TID / Ref:* ${order.payment_reference}`);
   if (order.notes) lines.push(`📝 *Customer Note:* ${order.notes}`);
 
@@ -172,6 +188,14 @@ export function formatCustomerOrderConfirmation(
   const shopWaDigits = normalizePakistanWhatsAppDigits(shopSettings?.whatsapp || '923007466664');
   const shopWaDisplay = `+${shopWaDigits}`;
 
+  const hasArea = Boolean(order.delivery_area && String(order.delivery_area).trim());
+  const hasAddress = Boolean(order.delivery_address && String(order.delivery_address).trim());
+  const coords = order.coordinates;
+  const hasCoords = Boolean(coords && Number.isFinite(Number(coords.lat)) && Number.isFinite(Number(coords.lng)));
+  const hasDistance = Number(order.delivery_distance_km || 0) > 0;
+  const deliveryFeeVal = Number(order.delivery_fee || 0);
+  const missingLocationForFee = deliveryFeeVal === 0 && !hasDistance && !hasCoords;
+
   const lines: string[] = [
     `✅ *آرڈر کنفرمیشن — ${shopUr}*`,
     `*Official Order Receipt — ${shopEn}*`,
@@ -181,8 +205,10 @@ export function formatCustomerOrderConfirmation(
     ``,
     `🆔 *Order ID:* #${order.id}`,
     `🕒 *Time:* ${pkTime} (PKT)`,
-    `📍 *Area:* ${order.delivery_area || 'Khanewal'}${order.delivery_distance_km ? ` (${order.delivery_distance_km} km)` : ''}`,
-    `🏠 *Address:* ${order.delivery_address || 'Khanewal'}`,
+    hasArea || hasCoords
+      ? `📍 *Area:* ${order.delivery_area || 'Khanewal GPS'}${hasDistance ? ` (${order.delivery_distance_km} km)` : ''}`
+      : `📍 *Location:* ⚠️ لوکیشن / علاقہ شامل نہیں کیا گیا (Not Provided)`,
+    `🏠 *Address:* ${hasAddress ? order.delivery_address : '⚠️ مکمل پتہ شامل نہیں (Not Provided)'}`,
   ];
 
   if (order.delivery_slot) lines.push(`⏰ *Delivery Slot:* ${order.delivery_slot}`);
@@ -194,7 +220,9 @@ export function formatCustomerOrderConfirmation(
     ``,
     `💰 *بل کی تفصیل (Bill Summary):*`,
     `• Items Total: Rs. ${order.subtotal ?? order.total_amount}`,
-    `• Delivery Fee: Rs. ${order.delivery_fee ?? 0}`
+    missingLocationForFee
+      ? `• Delivery Fee: *Rs. 0 (لوکیشن نہ ہونے کی وجہ سے شامل نہیں)*`
+      : `• Delivery Fee: Rs. ${deliveryFeeVal}`
   );
 
   if (Number(order.discount || 0) > 0) {
@@ -212,6 +240,11 @@ export function formatCustomerOrderConfirmation(
     ``,
     `💳 *Payment:* ${order.payment_method} (${order.payment_status})`
   );
+  if (missingLocationForFee) {
+    lines.push(
+      `ℹ️ *ڈیلیوری چارجز نوٹ:* آپ نے آرڈر میں لوکیشن/علاقہ شامل نہیں کیا اس لیے بل میں ڈیلیوری فیس شامل نہیں ہوئی۔ دکان کی طرف سے لوکیشن کنفرم کر کے فاصلے کے مطابق ڈیلیوری فیس (3 کلومیٹر تک 100 روپے، آگے +30 روپے فی کلومیٹر) الگ لاگو ہوگی۔`
+    );
+  }
   if (order.payment_reference) lines.push(`🔖 *TID / Ref:* ${order.payment_reference}`);
   if (order.delivery_otp) {
     lines.push(`🔐 *Delivery OTP:* *${order.delivery_otp}* (براہِ کرم سامان وصول کرتے وقت رائیڈر کو بتائیں)`);

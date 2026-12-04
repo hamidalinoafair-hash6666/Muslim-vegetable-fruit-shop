@@ -266,13 +266,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     setAreaId(newId);
     const loc = sectorsList.find((l) => l.id === newId);
     if (!loc) return;
-    setCoords({ lat: loc.lat, lng: loc.lng });
     if (loc.roadDistanceKm > 0) {
+      setCoords({ lat: loc.lat, lng: loc.lng });
       setDistanceKm(loc.roadDistanceKm);
       setDistanceSource('verified_sector_road');
     } else {
+      setCoords(null);
       setDistanceKm(0);
       setDistanceSource('unverified');
+      handleUseCurrentGps();
     }
   };
 
@@ -647,10 +649,30 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <div className="flex justify-between font-semibold text-slate-700">
                 <span>
                   {lang === 'ur' ? 'ڈیلیوری چارجز (Delivery Charges)' : 'Delivery Charges / ڈیلیوری چارجز'}
-                  {confirmedOrder.delivery_distance_km > 0 ? ` (${confirmedOrder.delivery_distance_km} km)` : ''}:
+                  {confirmedOrder.delivery_distance_km > 0
+                    ? ` (${confirmedOrder.delivery_distance_km} km)`
+                    : confirmedOrder.delivery_fee === 0
+                    ? lang === 'ur'
+                      ? ' (لوکیشن شامل نہیں)'
+                      : ' (Location not selected)'
+                    : ''}
+                  :
                 </span>
-                <span className="font-mono-num">Rs. {confirmedOrder.delivery_fee}</span>
+                <span className="font-mono-num">
+                  {confirmedOrder.delivery_fee === 0 && !confirmedOrder.delivery_distance_km
+                    ? lang === 'ur'
+                      ? 'Rs. 0 (شامل نہیں)'
+                      : 'Rs. 0 (Pending)'
+                    : `Rs. ${confirmedOrder.delivery_fee}`}
+                </span>
               </div>
+              {confirmedOrder.delivery_fee === 0 && !confirmedOrder.delivery_distance_km && (
+                <p className="text-[11px] text-amber-900 bg-amber-50 p-2 rounded-lg border border-amber-200 mt-1">
+                  {lang === 'ur'
+                    ? 'نوٹ: آرڈر میں لوکیشن/علاقہ منتخب نہ ہونے کی وجہ سے ڈیلیوری چارجز شامل نہیں ہوئے۔ دکان کی طرف سے فاصلے کے مطابق ڈیلیوری فیس (3km تک Rs. 100، آگے +Rs. 30/km) الگ لاگو ہوگی۔'
+                    : 'Note: Delivery fee was not included because location was not selected. Standard distance charges (Rs. 100 up to 3 km + Rs. 30/km) apply once confirmed.'}
+                </p>
+              )}
               {confirmedOrder.discount > 0 && (
                 <div className="flex justify-between text-rose-600 font-bold">
                   <span>{lang === 'ur' ? 'کوپن رعایت:' : 'Discount:'}</span>
@@ -1401,13 +1423,24 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <div className="flex justify-between">
                   <span className="text-slate-600">
                     {lang === 'ur'
-                      ? `ڈیلیوری چارجز (${distanceKm > 0 ? `${distanceKm} km` : 'لوکیشن نہیں'}):`
-                      : `Delivery Charges / ڈیلیوری چارجز (${distanceKm > 0 ? `${distanceKm} km` : 'Optional'}):`}
+                      ? `ڈیلیوری چارجز (${distanceKm > 0 ? `${distanceKm} km` : 'لوکیشن شامل نہیں'}):`
+                      : `Delivery Charges / ڈیلیوری چارجز (${distanceKm > 0 ? `${distanceKm} km` : 'Location not selected'}):`}
                   </span>
                   <span className="font-bold font-mono-num text-emerald-800">
-                    Rs. {deliveryFee}
+                    {deliveryFee === 0 && !hasVerifiedLocation
+                      ? lang === 'ur'
+                        ? 'Rs. 0 (شامل نہیں)'
+                        : 'Rs. 0 (Not added)'
+                      : `Rs. ${deliveryFee}`}
                   </span>
                 </div>
+                {deliveryFee === 0 && !hasVerifiedLocation && (
+                  <p className="text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                    {lang === 'ur'
+                      ? 'نوٹ: آپ نے ابھی لوکیشن/علاقہ منتخب نہیں کیا اس لیے ڈیلیوری فیس شامل نہیں ہوئی (3km تک 100 روپے، آگے +30 روپے/km الگ لاگو ہوں گے)۔'
+                      : 'Note: Location not selected yet, so delivery fee (Rs. 100 up to 3 km + Rs. 30/km) is not included in this total and applies by distance.'}
+                  </p>
+                )}
                 {discountAmount > 0 && (
                   <div className="flex justify-between text-rose-600 font-bold">
                     <span>{lang === 'ur' ? 'کوپن رعایت:' : 'Coupon Discount:'}</span>

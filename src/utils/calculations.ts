@@ -473,20 +473,31 @@ export function buildOrderWhatsAppUrl(
   const slotUr = getDeliverySlotUrdu(order.delivery_slot);
   const slotEn = getDeliverySlotEnglish(order.delivery_slot);
 
-  const areaLineUrdu = areaUr ? `• علاقہ: *${areaUr}*\n` : '';
+  const missingLocationForFee =
+    Math.round(order.delivery_fee || 0) === 0 && !hasDistance && !hasGps;
+
+  const areaLineUrdu = areaUr
+    ? `• علاقہ: *${areaUr}*\n`
+    : !hasGps
+    ? `• لوکیشن / علاقہ: ⚠️ *منتخب نہیں کیا گیا (Location Not Provided)*\n`
+    : '';
   const addressLineUrdu = order.delivery_address
     ? `• مکمل پتہ: *${cleanTextNoSlash(order.delivery_address, '، ')}*\n`
-    : '';
+    : `• مکمل پتہ: *شامل نہیں کیا گیا*\n`;
   const gpsLineUrdu = hasGps ? `• نقشہ لوکیشن: محفوظ شدہ (لنک نیچے انگریزی حصے میں موجود ہے)\n` : '';
   const slotLineUrdu = slotUr ? `• ڈیلیوری کا وقت: ${slotUr}\n` : '';
   const notesLineUrdu = order.notes
     ? `• خاص ہدایات: ${cleanTextNoSlash(order.notes, '، ')}\n`
     : '';
 
-  const areaLineEnglish = areaEn ? `• Area: *${areaEn}*\n` : '';
+  const areaLineEnglish = areaEn
+    ? `• Area: *${areaEn}*\n`
+    : !hasGps
+    ? `• Location / Area: ⚠️ *Not provided (Skipped)*\n`
+    : '';
   const addressLineEnglish = order.delivery_address
     ? `• Complete Address: *${cleanTextNoSlash(order.delivery_address, ', ')}*\n`
-    : '';
+    : `• Complete Address: *Not provided*\n`;
   const gpsLineEnglish = hasGps
     ? `• Google Maps Location: https://maps.google.com/?q=${order.coordinates!.lat},${order.coordinates!.lng}\n`
     : '';
@@ -505,6 +516,14 @@ export function buildOrderWhatsAppUrl(
       : '';
   const loyaltyLineEnglish =
     loyaltyVal > 0 ? `• Loyalty Points Redeemed: -Rs. ${loyaltyVal}\n` : '';
+
+  const deliveryFeeLineUrdu = missingLocationForFee
+    ? `• ڈیلیوری چارجز: *0 روپے (شامل نہیں — لوکیشن/فاصلہ نہیں دیا گیا)*\n• ⚠️ *ضروری نوٹ:* لوکیشن شامل نہ کرنے کی وجہ سے بل میں ڈیلیوری فیس شامل نہیں ہوئی؛ فاصلے کے مطابق ڈیلیوری فیس الگ لاگو ہوگی۔`
+    : `• ڈیلیوری چارجز: ${Math.round(order.delivery_fee || 0)} روپے`;
+
+  const deliveryFeeLineEnglish = missingLocationForFee
+    ? `• Delivery Charges: *Rs. 0 (Not Included — Location not selected)*\n• ⚠️ *Delivery Notice:* Delivery fee was not added because location/GPS was not selected; standard distance fee applies once location is confirmed.`
+    : `• Delivery Charges: Rs. ${Math.round(order.delivery_fee || 0)}`;
 
   const statusUrdu = getStatusUrdu(order.order_status || 'Order Received');
   const statusEnglish = cleanTextNoSlash(order.order_status || 'Order Received', ' ');
@@ -528,7 +547,7 @@ ${itemLinesUrdu}
 *بل کا خلاصہ:*
 • اشیاء کی کل رقم: ${Math.round(order.subtotal || 0)} روپے
 • ڈیلیوری فاصلہ: ${distTextUrdu}
-• ڈیلیوری چارجز: ${Math.round(order.delivery_fee || 0)} روپے
+${deliveryFeeLineUrdu}
 • ڈیلیوری اصول: 3 کلومیٹر تک 100 روپے، اس کے بعد ہر اضافی کلومیٹر پر 30 روپے اضافی (جزوی کلومیٹر اوپر شمار ہوگا)
 ${discountLineUrdu}${loyaltyLineUrdu}• *کل قابلِ ادائیگی رقم: ${Math.round(order.total_amount || 0)} روپے*
 
@@ -554,7 +573,7 @@ ${itemLinesEnglish}
 *Bill Summary:*
 • Items Total: Rs. ${Math.round(order.subtotal || 0)}
 • Delivery Distance: ${distTextEnglish}
-• Delivery Charges: Rs. ${Math.round(order.delivery_fee || 0)}
+${deliveryFeeLineEnglish}
 • Delivery Policy: Rs. 100 up to 3 km, plus Rs. 30 per additional km (fractional km rounded up)
 ${discountLineEnglish}${loyaltyLineEnglish}• *Grand Total: Rs. ${Math.round(order.total_amount || 0)}*
 
