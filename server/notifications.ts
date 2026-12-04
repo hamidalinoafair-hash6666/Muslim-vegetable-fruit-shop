@@ -133,19 +133,116 @@ export function formatAdminOrderNotification(order: any): string {
   return lines.join('\n');
 }
 
+function normalizePakistanWhatsAppDigits(phone: string): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0092')) return digits.slice(2);
+  if (digits.startsWith('0')) return `92${digits.slice(1)}`;
+  if (digits.length === 10 && digits.startsWith('3')) return `92${digits}`;
+  return digits;
+}
+
+export function formatCustomerOrderConfirmation(
+  order: any,
+  shopSettings?: { shopNameUr?: string; shopNameEn?: string; locationUr?: string; whatsapp?: string }
+): string {
+  const itemsText = (order.items || [])
+    .map((item: any, idx: number) => {
+      const title = item.urdu_name
+        ? `${item.urdu_name}${item.product_name ? ` (${item.product_name})` : ''}`
+        : item.product_name;
+      const weight = formatWeightLabel(item);
+      const rate = item.unit_price ? ` @ Rs.${item.unit_price}/${item.unit || 'Kg'}` : '';
+      return `${idx + 1}. ${title}\n   ${weight}${rate} = *Rs. ${item.subtotal}*`;
+    })
+    .join('\n');
+
+  const pkTime = new Date(order.created_at || Date.now()).toLocaleString('en-PK', {
+    timeZone: 'Asia/Karachi',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+
+  const shopUr = shopSettings?.shopNameUr || 'مسلم ویجیٹیبل اینڈ فروٹ شاپ';
+  const shopEn = shopSettings?.shopNameEn || 'Muslim Vegetable & Fruit Shop';
+  const shopWaDigits = normalizePakistanWhatsAppDigits(shopSettings?.whatsapp || '923007466664');
+  const shopWaDisplay = `+${shopWaDigits}`;
+
+  const lines: string[] = [
+    `✅ *آرڈر کنفرمیشن — ${shopUr}*`,
+    `*Official Order Receipt — ${shopEn}*`,
+    ``,
+    `السلام علیکم *${order.customer_name}* صاحب/صاحبہ،`,
+    `آپ کا آرڈر کامیابی سے موصول ہو گیا ہے! تفصیلات درج ذیل ہیں:`,
+    ``,
+    `🆔 *Order ID:* #${order.id}`,
+    `🕒 *Time:* ${pkTime} (PKT)`,
+    `📍 *Area:* ${order.delivery_area || 'Khanewal'}${order.delivery_distance_km ? ` (${order.delivery_distance_km} km)` : ''}`,
+    `🏠 *Address:* ${order.delivery_address || 'Khanewal'}`,
+  ];
+
+  if (order.delivery_slot) lines.push(`⏰ *Delivery Slot:* ${order.delivery_slot}`);
+  if (itemsText) {
+    lines.push(``, `🛒 *آرڈر کی اشیاء (${(order.items || []).length}):*`, itemsText);
+  }
+
+  lines.push(
+    ``,
+    `💰 *بل کی تفصیل (Bill Summary):*`,
+    `• Items Total: Rs. ${order.subtotal ?? order.total_amount}`,
+    `• Delivery Fee: Rs. ${order.delivery_fee ?? 0}`
+  );
+
+  if (Number(order.discount || 0) > 0) {
+    lines.push(
+      `• Coupon Discount${order.coupon_code ? ` (${order.coupon_code})` : ''}: - Rs. ${order.discount}`
+    );
+  }
+  const loyaltyDiscount = Number(order.loyalty_discount_rs ?? order.loyalty_points_used ?? 0);
+  if (loyaltyDiscount > 0) {
+    lines.push(`• Loyalty Points Used: - Rs. ${loyaltyDiscount}`);
+  }
+
+  lines.push(
+    `*✅ Grand Total: Rs. ${order.total_amount}*`,
+    ``,
+    `💳 *Payment:* ${order.payment_method} (${order.payment_status})`
+  );
+  if (order.payment_reference) lines.push(`🔖 *TID / Ref:* ${order.payment_reference}`);
+  if (order.delivery_otp) {
+    lines.push(`🔐 *Delivery OTP:* *${order.delivery_otp}* (براہِ کرم سامان وصول کرتے وقت رائیڈر کو بتائیں)`);
+  }
+  lines.push(
+    ``,
+    `📞 دکان ہیلپ لائن / واٹس ایپ: ${shopWaDisplay}`,
+    `شکریہ! تازہ سبزیاں و پھل جلد آپ کی دہلیز پر پہنچائے جائیں گے۔`
+  );
+
+  return lines.join('\n');
+}
+
 export async function dispatchNotification(
   recipient: 'rider' | 'admin' | 'customer',
   recipient_phone: string,
   order: any,
-  stopNumber?: number
+  stopNumber?: number,
+  shopSettings?: { shopNameUr?: string; shopNameEn?: string; locationUr?: string; whatsapp?: string }
 ): Promise<NotificationLog> {
   const content =
     recipient === 'rider'
       ? formatRiderWhatsAppMessage(order, stopNumber)
+      : recipient === 'customer'
+      ? formatCustomerOrderConfirmation(order, shopSettings)
       : formatAdminOrderNotification(order);
 
   const cloudToken = (process.env.WHATSAPP_CLOUD_TOKEN || '').trim();
   const phoneId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+  const customerTemplateName = (process.env.WHATSAPP_CUSTOMER_TEMPLATE_NAME || '').trim();
+  const customerTemplateLang = (process.env.WHATSAPP_CUSTOMER_TEMPLATE_LANG || 'en').trim();
   const callMeBotKey = (process.env.CALLMEBOT_API_KEY || '').trim();
   const callMeBotPhone = (process.env.CALLMEBOT_PHONE || recipient_phone || '').trim();
   const telegramToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
@@ -153,40 +250,96 @@ export async function dispatchNotification(
 
   let status: NotificationLog['status'] = 'prepared_link_only';
   let channel: NotificationLog['channel'] = 'click_to_chat_prepared';
-  let note = 'Automatic WhatsApp API not configured in env; order saved to Admin Panel & WhatsApp click-to-chat link prepared.';
+  let note =
+    recipient === 'customer'
+      ? 'Customer WhatsApp API skipped or not configured; order saved cleanly on website.'
+      : 'Automatic WhatsApp API not configured in env; order saved to Admin Panel & WhatsApp click-to-chat link prepared.';
 
-  if (cloudToken && phoneId) {
+  const toDigits = normalizePakistanWhatsAppDigits(recipient_phone);
+
+  if (cloudToken && phoneId && toDigits.length >= 10) {
     try {
-      const toDigits = recipient_phone.replace(/\D/g, '').replace(/^0/, '92');
-      const res = await fetch(`https://graph.facebook.com/v19.0/${phoneId}/messages`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${cloudToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          messaging_product: 'whatsapp',
-          to: toDigits,
-          type: 'text',
-          text: { body: content },
-        }),
-        signal: AbortSignal.timeout(5000),
-      });
-      if (res.ok) {
-        status = 'sent_via_api';
-        channel = 'whatsapp_cloud';
-        note = 'Sent via official Meta WhatsApp Business Cloud API.';
-      } else {
-        const errBody = (await res.json().catch(() => null)) as any;
-        const errDetail = errBody?.error?.message ? ` (${errBody.error.message})` : '';
-        note = `WhatsApp Cloud API returned HTTP ${res.status}${errDetail}`;
+      let sentViaTemplate = false;
+      if (recipient === 'customer' && customerTemplateName) {
+        const templatePayload =
+          customerTemplateName === 'hello_world'
+            ? {
+                messaging_product: 'whatsapp',
+                to: toDigits,
+                type: 'template',
+                template: { name: 'hello_world', language: { code: 'en_US' } },
+              }
+            : {
+                messaging_product: 'whatsapp',
+                to: toDigits,
+                type: 'template',
+                template: {
+                  name: customerTemplateName,
+                  language: { code: customerTemplateLang },
+                  components: [
+                    {
+                      type: 'body',
+                      parameters: [
+                        { type: 'text', text: String(order.customer_name || 'Customer') },
+                        { type: 'text', text: `#${order.id}` },
+                        { type: 'text', text: `Rs. ${order.total_amount}` },
+                      ],
+                    },
+                  ],
+                },
+              };
+
+        const tplRes = await fetch(`https://graph.facebook.com/v19.0/${phoneId}/messages`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${cloudToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(templatePayload),
+          signal: AbortSignal.timeout(4500),
+        });
+        if (tplRes.ok) {
+          sentViaTemplate = true;
+          status = 'sent_via_api';
+          channel = 'whatsapp_cloud';
+          note = `Customer official confirmation sent via Meta Template (${customerTemplateName}).`;
+        }
+      }
+
+      if (!sentViaTemplate) {
+        const res = await fetch(`https://graph.facebook.com/v19.0/${phoneId}/messages`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${cloudToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: toDigits,
+            type: 'text',
+            text: { body: content },
+          }),
+          signal: AbortSignal.timeout(4500),
+        });
+        if (res.ok) {
+          status = 'sent_via_api';
+          channel = 'whatsapp_cloud';
+          note =
+            recipient === 'customer'
+              ? 'Official order receipt sent to customer via Meta WhatsApp Cloud API.'
+              : 'Sent via official Meta WhatsApp Business Cloud API.';
+        } else {
+          const errBody = (await res.json().catch(() => null)) as any;
+          const errDetail = errBody?.error?.message ? ` (${errBody.error.message})` : '';
+          note = `WhatsApp Cloud API returned HTTP ${res.status}${errDetail}`;
+        }
       }
     } catch (err: any) {
       note = `WhatsApp Cloud API network error: ${err?.message || 'unknown'}`;
     }
   } else if (recipient === 'admin' && callMeBotKey && callMeBotPhone) {
     try {
-      const cleanPhone = callMeBotPhone.replace(/\D/g, '').replace(/^0/, '92');
+      const cleanPhone = normalizePakistanWhatsAppDigits(callMeBotPhone);
       const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(cleanPhone)}&text=${encodeURIComponent(content)}&apikey=${encodeURIComponent(callMeBotKey)}`;
       const res = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(5000) });
       if (res.ok) {

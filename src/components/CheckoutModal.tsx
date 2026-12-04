@@ -105,6 +105,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [submitError, setSubmitError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [confirmedNote, setConfirmedNote] = useState('');
+  const [customerWhatsAppSent, setCustomerWhatsAppSent] = useState(false);
   const [offlineSavedOrder, setOfflineSavedOrder] = useState<PendingOfflineOrder | null>(null);
 
   useEffect(() => {
@@ -112,6 +113,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     setSubmitError('');
     setConfirmedOrder(null);
     setConfirmedNote('');
+    setCustomerWhatsAppSent(false);
     setOfflineSavedOrder(null);
     // Device-local secure autofill for current browser only
     try {
@@ -509,7 +511,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     setSubmitting(true);
     try {
-      const { order, message } = await api.createOrder(payload);
+      const { order, message, customerWhatsAppStatus } = await api.createOrder(payload);
 
       if (
         paymentMethod !== 'Cash on Delivery' &&
@@ -549,6 +551,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         );
       } catch {}
 
+      setCustomerWhatsAppSent(Boolean(customerWhatsAppStatus?.sent));
       setConfirmedNote(message || '');
       setConfirmedOrder(order);
       onOrderSuccess(order);
@@ -581,6 +584,22 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           {confirmedNote && (
             <p className="text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
               {confirmedNote}
+            </p>
+          )}
+
+          {customerWhatsAppSent && (
+            <p className="text-xs font-bold text-green-900 bg-green-50 border border-green-300 rounded-xl px-3 py-2">
+              {lang === 'ur'
+                ? 'آرڈر کی مکمل سرکاری تفصیلات آپ کے واٹس ایپ نمبر پر بھی بھیج دی گئی ہیں۔'
+                : 'Your official order confirmation & itemized receipt has also been sent to your WhatsApp.'}
+            </p>
+          )}
+
+          {customerWhatsAppSent && (
+            <p className="text-xs font-bold text-green-900 bg-green-50 border border-green-300 rounded-xl px-3 py-2">
+              {lang === 'ur'
+                ? 'آرڈر کی مکمل سرکاری تفصیلات آپ کے واٹس ایپ نمبر پر بھی بھیج دی گئی ہیں۔'
+                : 'Your official order confirmation & itemized receipt has also been sent to your WhatsApp.'}
             </p>
           )}
 

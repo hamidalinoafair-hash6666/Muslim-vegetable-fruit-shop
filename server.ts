@@ -825,8 +825,12 @@ app.post('/api/orders', async (req: Request, res: Response) => {
   }
   const { order } = created;
 
-  // Trigger WhatsApp Cloud API if configured, else log prepared link cleanly
-  await dispatchNotification('admin', `+${db.settings.whatsapp}`, order);
+  // Trigger WhatsApp Cloud API for both Owner and Customer in parallel (serverless-safe; never blocks order save)
+  const [, customerNotifRes] = await Promise.allSettled([
+    dispatchNotification('admin', `+${db.settings.whatsapp}`, order, undefined, db.settings),
+    dispatchNotification('customer', order.customer_phone, order, undefined, db.settings),
+  ]);
+  const customerNotif = customerNotifRes.status === 'fulfilled' ? customerNotifRes.value : null;
 
   res.status(201).json({
     message:
@@ -834,6 +838,13 @@ app.post('/api/orders', async (req: Request, res: Response) => {
         ? 'Order received! Payment is Pending Verification by the shop owner.'
         : 'Order received successfully!',
     data: order,
+    customerWhatsAppStatus: customerNotif
+      ? {
+          sent: customerNotif.status === 'sent_via_api',
+          channel: customerNotif.channel,
+          note: customerNotif.note,
+        }
+      : { sent: false, channel: 'click_to_chat_prepared' },
   });
 });
 

@@ -16,7 +16,8 @@ function getClient(): GoogleGenAI | null {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
-      timeout: IS_SERVERLESS ? 8500 : 18000,
+      // Gemini REST API rejects server deadlines < 10s with 400 INVALID_ARGUMENT
+      timeout: IS_SERVERLESS ? 12000 : 18000,
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -60,15 +61,24 @@ function extractJsonObject(raw?: string): any {
 async function generateWithFallback(
   callModel: (model: string, withThinking: boolean) => Promise<any>
 ): Promise<any> {
-  const attempts: Array<{ model: string; withThinking: boolean; delayBeforeMs: number }> = [
-    { model: 'gemini-4-hydrogen', withThinking: true, delayBeforeMs: 0 },
-    { model: 'gemini-3.1-flash-lite', withThinking: false, delayBeforeMs: 400 },
-    { model: 'gemini-4-hydrogen', withThinking: false, delayBeforeMs: 700 },
-  ];
-  const perAttemptMs = IS_SERVERLESS ? 7500 : 15000;
+  const attempts: Array<{ model: string; withThinking: boolean; delayBeforeMs: number }> = IS_SERVERLESS
+    ? [
+        { model: 'gemini-4-hydrogen', withThinking: false, delayBeforeMs: 0 },
+        { model: 'gemini-3.1-flash-lite', withThinking: false, delayBeforeMs: 250 },
+      ]
+    : [
+        { model: 'gemini-4-hydrogen', withThinking: true, delayBeforeMs: 0 },
+        { model: 'gemini-3.1-flash-lite', withThinking: false, delayBeforeMs: 400 },
+        { model: 'gemini-4-hydrogen', withThinking: false, delayBeforeMs: 700 },
+      ];
+  const startedAt = Date.now();
+  const perAttemptMs = IS_SERVERLESS ? 6000 : 15000;
   let lastErr: any;
   for (let i = 0; i < attempts.length; i++) {
     const { model, withThinking, delayBeforeMs } = attempts[i];
+    if (IS_SERVERLESS && i > 0 && Date.now() - startedAt > 6200) {
+      break;
+    }
     if (delayBeforeMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, delayBeforeMs));
     }
@@ -119,7 +129,7 @@ function classifyGeminiError(err: any): {
         'AI سرور پر اس وقت زیادہ رش ہے۔ چند سیکنڈ بعد دوبارہ کوشش کریں — باقی تمام دکان و آرڈر فیچرز معمول کے مطابق کام کر رہے ہیں۔ (AI server busy; please retry shortly.)',
     };
   }
-  if (status === 403 || status === 400 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(msg)) {
+  if (status === 403 || /API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(msg)) {
     return {
       quotaExhausted: false,
       missingKey: true,
@@ -443,15 +453,18 @@ export async function transcribeVoiceSearchAudio(params: {
       ? 'Transcribe the spoken Urdu or English words from this customer shopping audio concisely in Urdu or English text only (e.g. ٹماٹر, آلو, سیب, یا 2 kilo tomato). Return ONLY the spoken words, no explanation or punctuation.'
       : 'Transcribe the spoken English or Urdu shopping query concisely. Return ONLY the spoken words, no extra commentary.';
 
+  const startedAt = Date.now();
   const modelsToTry = ['gemini-3.5-transcribe', 'gemini-4-hydrogen'];
-  for (const model of modelsToTry) {
+  for (let i = 0; i < modelsToTry.length; i++) {
+    const model = modelsToTry[i];
+    if (IS_SERVERLESS && i > 0 && Date.now() - startedAt > 6200) break;
     try {
       const response = await withTimeout(
         ai.models.generateContent({
           model,
           contents: { parts: [audioPart, { text: instruction }] },
         }),
-        18000
+        IS_SERVERLESS ? 6500 : 18000
       );
       const transcript = (response.text || '').trim().replace(/^["']|["']$/g, '');
       if (transcript) {

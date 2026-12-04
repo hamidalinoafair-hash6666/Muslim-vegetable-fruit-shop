@@ -439,7 +439,11 @@ export const api = {
     return parseJsonOrThrow(res);
   },
 
-  async createOrder(orderPayload: any): Promise<{ order: Order; message: string }> {
+  async createOrder(orderPayload: any): Promise<{
+    order: Order;
+    message: string;
+    customerWhatsAppStatus?: { sent: boolean; channel?: string; note?: string };
+  }> {
     const res = await fetch('/api/orders', {
       method: 'POST',
       headers: authHeaders(tokenStore.getOwnerToken() || tokenStore.getCustomerToken()),
@@ -452,7 +456,11 @@ export const api = {
       if (!res.ok) {
         throw new Error(json.error || json.details?.join(', ') || `Request failed (${res.status})`);
       }
-      return { order: json.data, message: json.message };
+      return {
+        order: json.data,
+        message: json.message,
+        customerWhatsAppStatus: json.customerWhatsAppStatus,
+      };
     }
 
     const raw = await res.text().catch(() => '');
